@@ -6,7 +6,7 @@ module.exports = {
   config: {
     name: "owner",
     version: "2.0.0",
-    author: "Zynx",
+    author: "Rafsuu",
     role: 0,
     shortDescription: "Stylish owner information",
     category: "Information",
@@ -19,13 +19,13 @@ module.exports = {
     const ownerText = `
 ╭━━━〔 👑 OWNER PROFILE 〕━━━╮
 ┃
-┃  ✦ Name     : Zynx Shihab
-┃  ✦ Nickname : Shihab
-┃  ✦ Age      : 20+
-┃  ✦ Status   : Single
+┃  ✦ Name     : RAFSAN🫰👑
+┃  ✦ Nickname : ITS RAFSUU🎀🐥
+┃  ✦ Age      : 18+🌚
+┃  ✦ Status   : Single❤️‍🩹💔
 ┃  ✦ Role     : Student
 ┃  ✦ Study    : 🚯
-┃  ✦ Location : Dhaka - Noagaon
+┃  ✦ Location : kachua - chandpur🙆‍♀️
 ┃
 ╰━━━━━━━━━━━━━━━━━━━━━━╯
 
@@ -45,7 +45,7 @@ module.exports = {
 
     await fs.ensureDir(cacheDir);
 
-    const imgLink = "https://i.imgur.com/1G4ZhU7.jpeg";
+    const imgLink = "https://files.catbox.moe/b8e0xw.mp4";
 
     const send = () => {
       api.sendMessage(
