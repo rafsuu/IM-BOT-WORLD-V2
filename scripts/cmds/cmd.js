@@ -1,210 +1,329 @@
+const axios = require("axios");
 const fs = require("fs-extra");
 const path = require("path");
+const cheerio = require("cheerio");
+
+function getDomain(url) {
+	const match = url.match(/^(?:https?:\/\/)?(?:[^@\n]+@)?(?:www\.)?([^:/\n]+)/im);
+	return match ? match[1] : null;
+}
+
+function isURL(str) {
+	try {
+		new URL(str);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function unloadCommand(fileName, configCommands, getLang) {
+	const GoatBot = global.GoatBot;
+	try {
+		const commandName = fileName.toLowerCase();
+		const command = GoatBot.commands.get(commandName);
+		if (!command)
+			throw new Error(getLang("missingFile", `${fileName}.js`));
+
+		const aliases = command.config?.aliases || [];
+		GoatBot.commands.delete(commandName);
+		for (const alias of aliases)
+			GoatBot.aliases.delete(alias);
+
+		for (const key of ["onChat", "onEvent", "onAnyEvent"]) {
+			const idx = GoatBot[key].indexOf(commandName);
+			if (idx !== -1) GoatBot[key].splice(idx, 1);
+		}
+		GoatBot.onFirstChat = GoatBot.onFirstChat.filter(item => item.commandName !== commandName);
+
+		const entryIndex = GoatBot.commandFilesPath.findIndex(item => item.commandName.includes(commandName));
+		if (entryIndex !== -1) {
+			delete require.cache[require.resolve(GoatBot.commandFilesPath[entryIndex].filePath)];
+			GoatBot.commandFilesPath.splice(entryIndex, 1);
+		}
+
+		if (!Array.isArray(configCommands.commandUnload))
+			configCommands.commandUnload = [];
+		if (!configCommands.commandUnload.includes(`${fileName}.js`))
+			configCommands.commandUnload.push(`${fileName}.js`);
+
+		fs.writeFileSync(global.client.dirConfigCommands, JSON.stringify(configCommands, null, 2));
+
+		return { status: "success", name: commandName };
+	} catch (error) {
+		return { status: "failed", name: fileName, error };
+	}
+}
+
+function loadCommand(fileName, configCommands, api, threadModel, userModel, dashBoardModel, globalModel, threadsData, usersData, dashBoardData, globalData, getLang, rawCode) {
+	const GoatBot = global.GoatBot;
+	const dirPath = path.join(__dirname, `${fileName}.js`);
+
+	try {
+		if (rawCode) {
+			rawCode = rawCode.replace(/^```(js|javascript)?\n?/, "").replace(/```$/, "");
+			fs.writeFileSync(dirPath, rawCode, "utf-8");
+		}
+
+		if (!fs.existsSync(dirPath))
+			throw new Error(getLang("missingFile", `${fileName}.js`));
+
+		delete require.cache[require.resolve(dirPath)];
+		const command = require(dirPath);
+		const configCommand = command.config;
+
+		if (!configCommand || !configCommand.name)
+			throw new Error(getLang("invalidFileName"));
+
+		const commandName = configCommand.name.toLowerCase();
+
+		if (GoatBot.commands.has(commandName))
+			unloadCommand(commandName, configCommands, getLang);
+
+		const { onFirstChat, onChat, onLoad, onEvent, onAnyEvent } = command;
+		const { envGlobal, envConfig, aliases } = configCommand;
+
+		const validAliases = [];
+		if (aliases) {
+			if (!Array.isArray(aliases))
+				throw new Error("The value of \"config.aliases\" must be an array!");
+			for (const alias of aliases) {
+				if (GoatBot.aliases.has(alias) && GoatBot.aliases.get(alias) !== commandName)
+					throw new Error(`Alias "${alias}" already used by "${GoatBot.aliases.get(alias)}"`);
+				validAliases.push(alias);
+			}
+			for (const alias of validAliases)
+				GoatBot.aliases.set(alias, commandName);
+		}
+
+		if (envGlobal && typeof envGlobal === "object" && !Array.isArray(envGlobal)) {
+			for (const key in envGlobal)
+				if (!configCommands.envGlobal[key])
+					configCommands.envGlobal[key] = envGlobal[key];
+		}
+
+		if (envConfig && typeof envConfig === "object" && !Array.isArray(envConfig)) {
+			if (!configCommands.envCommands)
+				configCommands.envCommands = {};
+			if (!configCommands.envCommands[commandName])
+				configCommands.envCommands[commandName] = {};
+			for (const [key, value] of Object.entries(envConfig))
+				if (configCommands.envCommands[commandName][key] === undefined)
+					configCommands.envCommands[commandName][key] = value;
+		}
+
+		if (onChat) GoatBot.onChat.push(commandName);
+		if (onFirstChat) GoatBot.onFirstChat.push({ commandName, threadIDsChattedFirstTime: [] });
+		if (onEvent) GoatBot.onEvent.push(commandName);
+		if (onAnyEvent) GoatBot.onAnyEvent.push(commandName);
+
+		GoatBot.commands.set(commandName, command);
+		GoatBot.commandFilesPath.push({
+			filePath: path.normalize(dirPath),
+			commandName: [commandName, ...validAliases]
+		});
+
+		if (Array.isArray(configCommands.commandUnload)) {
+			const idx = configCommands.commandUnload.indexOf(`${fileName}.js`);
+			if (idx !== -1) configCommands.commandUnload.splice(idx, 1);
+		}
+
+		fs.writeFileSync(global.client.dirConfigCommands, JSON.stringify(configCommands, null, 2));
+
+		if (typeof onLoad === "function")
+			onLoad({ api, threadModel, userModel, dashBoardModel, globalModel, threadsData, usersData, dashBoardData, globalData });
+
+		return { status: "success", name: commandName, command };
+	} catch (error) {
+		return { status: "failed", name: fileName, error, errorWithThoutRemoveHomeDir: error };
+	}
+}
 
 module.exports = {
 	config: {
 		name: "cmd",
-		version: "2.0.0",
-		author: "Zynx",
-		countDown: 3,
+		version: "4.1",
+		author: "NTKHANKI || modified by nx",
+		countDown: 5,
 		role: 2,
-		description: {
-			en: "Manage bot command files"
-		},
-		category: "admin",
+		shortDescription: { en: "System module controller" },
+		longDescription: { en: "Load, unload, reload, or install command modules dynamically." },
+		category: "owner",
 		guide: {
 			en:
-				"{pn} load <command>\n" +
-				"{pn} loadAll\n" +
-				"{pn} unload <command>\n" +
-				"{pn} unloadAll"
+				"   {pn} load <name> → load/reload a module\n" +
+				"   {pn} loadAll → reload all un-ignorant modules\n" +
+				"   {pn} unload <name> → deactivate a module\n" +
+				"   {pn} install <url> <fileName.js> → fetch module from URL\n" +
+				"   {pn} install <fileName.js> <code> → compile module from raw snippet"
+		}
+	},
+
+	langs: {
+		en: {
+			missingFileName: "¢ module load\n[ERR] ✘ missing argument: <module_name>",
+			loaded: "¢ module load %1\n[OK] ✔ status: ACTIVE",
+			loadedError: "¢ module load %1\n[ERR] ✘ %2: %3",
+			loadedSuccess: "¢ module load --all\n[OK] ✔ %1 module(s) synced",
+			loadedFail: "¢ module load --all\n[ERR] ✘ %1 module(s) failed:\n%2",
+			noChanges: "¢ module load --all\n[INFO] i no module changes detected",
+			openConsoleToSeeError: "> run with console open to see full stack trace",
+			missingCommandNameUnload: "¢ module unload\n[ERR] ✘ missing argument: <module_name>",
+			unloaded: "¢ module unload %1\n[OK] ✔ status: DISABLED",
+			unloadedError: "¢ module unload %1\n[ERR] ✘ %2: %3",
+			missingUrlCodeOrFileName: "¢ module install\n[ERR] ✘ missing argument: <url|code> <file_name.js>",
+			missingFileNameInstall: "¢ module install\n[ERR] ✘ invalid extension — target must end with .js",
+			invalidUrl: "¢ module install\n[ERR] ✘ unable to resolve host from URL",
+			invalidUrlOrCode: "¢ module install\n[ERR] ✘ source is empty or unreadable",
+			alreadExist: "¢ module install\n[WARN] ⚠ file already exists on disk\n> react 👍 to this message to overwrite",
+			installed: "¢ module install %1\n[OK] ✔ written to %2\n[OK] ✔ status: ACTIVE",
+			installedError: "¢ module install %1\n[ERR] ✘ %2: %3",
+			missingFile: "[ERR] ✘ file not found: %1",
+			invalidFileName: "[ERR] ✘ invalid module — config.name is undefined"
 		}
 	},
 
 	onStart: async function ({
-		message,
-		args,
-		api,
-		event,
-		threadModel,
-		userModel,
-		dashBoardModel,
-		globalModel,
-		threadsData,
-		usersData,
-		dashBoardData,
-		globalData,
-		getLang
+		args, message, api, threadModel, userModel, dashBoardModel, globalModel,
+		threadsData, usersData, dashBoardData, globalData, event, commandName, getLang
 	}) {
-		const { loadScripts, unloadScripts, log } = global.utils;
 		const { configCommands } = global.GoatBot;
-		const commandName = this.config.name;
-		const commandDir = __dirname;
 
-		const action = (args[0] || "").toLowerCase();
-
-		const normalizeName = name =>
-			name.toLowerCase().replace(/\.js$/i, "");
-
-		const findCommandFile = name => {
-			const normalized = normalizeName(name);
-
-			return fs.readdirSync(commandDir).find(file =>
-				file.endsWith(".js") &&
-				normalizeName(file) === normalized
-			);
-		};
-
-		const loadOne = fileName => {
-			return loadScripts(
-				"cmds",
-				fileName,
-				log,
-				configCommands,
-				api,
-				threadModel,
-				userModel,
-				dashBoardModel,
-				globalModel,
-				threadsData,
-				usersData,
-				dashBoardData,
-				globalData,
-				getLang
-			);
-		};
-
-		// LOAD
-		if (action === "load") {
+		if (args[0] === "load") {
 			if (!args[1])
-				return message.reply("❌ Command file name missing.");
+				return message.reply(getLang("missingFileName"));
 
-			const fileName = findCommandFile(args[1]);
+			const infoLoad = loadCommand(args[1], configCommands, api, threadModel, userModel, dashBoardModel, globalModel, threadsData, usersData, dashBoardData, globalData, getLang);
+			if (infoLoad.status === "success")
+				return message.reply(getLang("loaded", infoLoad.name));
 
-			if (!fileName)
-				return message.reply("❌ Command file not found.");
-
-			const result = loadOne(fileName);
-
-			if (result.status === "success")
-				return message.reply(
-					`✅ Successfully loaded: ${result.name}`
-				);
-
-			return message.reply(
-				`❌ Load failed: ${result.error.name}\n${result.error.message}`
-			);
+			message.reply(getLang("loadedError", infoLoad.name, infoLoad.error.name, infoLoad.error.message));
+			console.log(infoLoad.error);
+			return;
 		}
 
-		// LOAD ALL
-		if (action === "loadall" || action === "load-all") {
-			const files = fs.readdirSync(commandDir)
-				.filter(file => file.endsWith(".js"));
+		if (args[0]?.toLowerCase() === "loadall") {
+			const files = fs.readdirSync(__dirname)
+				.filter(file =>
+					file.endsWith(".js") &&
+					!file.match(/(eg)\.js$/) &&
+					(process.env.NODE_ENV === "development" || !file.match(/(dev)\.js$/)) &&
+					!configCommands.commandUnload?.includes(file)
+				)
+				.map(file => file.replace(".js", ""));
 
 			const success = [];
 			const failed = [];
 
 			for (const fileName of files) {
-				try {
-					const result = loadOne(fileName);
-
-					if (result.status === "success")
-						success.push(fileName);
-					else
-						failed.push(
-							`${fileName}: ${result.error.message}`
-						);
-				}
-				catch (error) {
-					failed.push(`${fileName}: ${error.message}`);
-				}
+				const infoLoad = loadCommand(fileName, configCommands, api, threadModel, userModel, dashBoardModel, globalModel, threadsData, usersData, dashBoardData, globalData, getLang);
+				if (infoLoad.status === "success")
+					success.push(fileName);
+				else
+					failed.push(`  ✘ ${fileName} → ${infoLoad.error.name}: ${infoLoad.error.message}`);
 			}
 
-			let output = "📦 Zynx CMD Manager\n\n";
-			output += `✅ Loaded: ${success.length}\n`;
-			output += `❌ Failed: ${failed.length}`;
+			let msg = "";
+			if (success.length > 0)
+				msg += getLang("loadedSuccess", success.length);
+			if (failed.length > 0) {
+				msg += (msg ? "\n\n" : "") + getLang("loadedFail", failed.length, failed.join("\n"));
+				msg += "\n" + getLang("openConsoleToSeeError");
+			}
 
-			if (failed.length)
-				output += "\n\n" + failed.slice(0, 10).join("\n");
-
-			return message.reply(output);
+			return message.reply(msg || getLang("noChanges"));
 		}
 
-		// UNLOAD
-		if (action === "unload") {
+		if (args[0] === "unload") {
 			if (!args[1])
-				return message.reply("❌ Command name missing.");
+				return message.reply(getLang("missingCommandNameUnload"));
 
-			const fileName = findCommandFile(args[1]);
-
-			if (!fileName)
-				return message.reply("❌ Command file not found.");
-
-			const result = unloadScripts(
-				"cmds",
-				normalizeName(fileName),
-				configCommands,
-				getLang
-			);
-
-			if (result.status === "success")
-				return message.reply(
-					`🗑️ Unloaded: ${result.name}`
-				);
-
-			return message.reply(
-				`❌ Unload failed: ${result.error.message}`
-			);
+			const infoUnload = unloadCommand(args[1], configCommands, getLang);
+			return infoUnload.status === "success"
+				? message.reply(getLang("unloaded", infoUnload.name))
+				: message.reply(getLang("unloadedError", infoUnload.name, infoUnload.error.name, infoUnload.error.message));
 		}
 
-		// UNLOAD ALL
-		if (action === "unloadall" || action === "unload-all") {
-			const { GoatBot } = global;
-			let count = 0;
-			const errors = [];
+		if (args[0] === "install") {
+			let url = args[1];
+			let fileName = args[2];
+			let rawCode;
 
-			for (const [name, cmd] of GoatBot.commands) {
-				if (
-					name === commandName ||
-					cmd.config?.name === commandName
-				)
-					continue;
+			if (!url || !fileName)
+				return message.reply(getLang("missingUrlCodeOrFileName"));
 
-				try {
-					const result = unloadScripts(
-						"cmds",
-						name,
-						configCommands,
-						getLang
-					);
+			if (url.endsWith(".js") && !isURL(url))
+				[url, fileName] = [fileName, url];
 
-					if (result.status === "success")
-						count++;
-					else
-						errors.push(name);
+			if (/^https?:\/\//.test(url)) {
+				if (!fileName || !fileName.endsWith(".js"))
+					return message.reply(getLang("missingFileNameInstall"));
+
+				const domain = getDomain(url);
+				if (!domain)
+					return message.reply(getLang("invalidUrl"));
+
+				if (domain === "pastebin.com") {
+					url = url.replace(/https:\/\/pastebin\.com\/(?!raw\/)(.*)/, "https://pastebin.com/raw/$1");
+					if (url.endsWith("/")) url = url.slice(0, -1);
+				} else if (domain === "github.com") {
+					url = url.replace(/https:\/\/github\.com\/(.*)\/blob\/(.*)/, "https://raw.githubusercontent.com/$1/$2");
 				}
-				catch (error) {
-					errors.push(name);
+
+				rawCode = (await axios.get(url)).data;
+
+				if (domain === "savetext.net") {
+					const $ = cheerio.load(rawCode);
+					rawCode = $("#content").text();
+				}
+			} else {
+				const lastArg = args[args.length - 1];
+				if (lastArg.endsWith(".js")) {
+					fileName = lastArg;
+					rawCode = event.body.slice(event.body.indexOf("install") + 7, event.body.indexOf(fileName) - 1);
+				} else if (args[1].endsWith(".js")) {
+					fileName = args[1];
+					rawCode = event.body.slice(event.body.indexOf(fileName) + fileName.length + 1);
+				} else {
+					return message.reply(getLang("missingFileNameInstall"));
 				}
 			}
 
-			return message.reply(
-				`🗑️ Unload All Complete\n\n` +
-				`✅ Unloaded: ${count}\n` +
-				`❌ Failed: ${errors.length}` +
-				(errors.length
-					? `\n\n${errors.slice(0, 10).join("\n")}`
-					: "")
-			);
+			if (!rawCode)
+				return message.reply(getLang("invalidUrlOrCode"));
+
+			if (fs.existsSync(path.join(__dirname, fileName))) {
+				return message.reply(getLang("alreadExist"), (err, info) => {
+					global.GoatBot.onReaction.set(info.messageID, {
+						commandName,
+						messageID: info.messageID,
+						type: "install",
+						author: event.senderID,
+						data: { fileName, rawCode }
+					});
+				});
+			}
+
+			const infoLoad = loadCommand(fileName.replace(".js", ""), configCommands, api, threadModel, userModel, dashBoardModel, globalModel, threadsData, usersData, dashBoardData, globalData, getLang, rawCode);
+			return infoLoad.status === "success"
+				? message.reply(getLang("installed", infoLoad.name, path.join(__dirname, fileName).replace(process.cwd(), "")))
+				: message.reply(getLang("installedError", infoLoad.name, infoLoad.error.name, infoLoad.error.message));
 		}
 
-		// HELP
-		return message.reply(
-			"⚙️ Zynx CMD Manager\n\n" +
-			"• cmd load <name>\n" +
-			"• cmd loadAll\n" +
-			"• cmd unload <name>\n" +
-			"• cmd unloadAll"
-		);
+		return message.SyntaxError();
+	},
+
+	onReaction: async function ({
+		Reaction, message, event, api, threadModel, userModel, dashBoardModel,
+		globalModel, threadsData, usersData, dashBoardData, globalData, getLang
+	}) {
+		const { configCommands } = global.GoatBot;
+		const { author, data: { fileName, rawCode } } = Reaction;
+		if (event.userID != author) return;
+
+		const infoLoad = loadCommand(fileName.replace(".js", ""), configCommands, api, threadModel, userModel, dashBoardModel, globalModel, threadsData, usersData, dashBoardData, globalData, getLang, rawCode);
+		return infoLoad.status === "success"
+			? message.reply(getLang("installed", infoLoad.name, path.join(__dirname, fileName).replace(process.cwd(), "")))
+			: message.reply(getLang("installedError", infoLoad.name, infoLoad.error.name, infoLoad.error.message));
 	}
 };

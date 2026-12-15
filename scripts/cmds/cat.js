@@ -1,63 +1,99 @@
 const axios = require('axios');
 
-module.exports = {
-  config: {
-    name: 'cat',
-    aliases: ['catfact'],
-    version: '1.1',
-    author: "Aminul Sardar",
-    role: 0,
-    category: 'utility',
-    shortDescription: {
-      en: 'Sends a random cat image with a fact.'
-    },
-    longDescription: {
-      en: 'Sends a random cat image fetched from the CatAPI along with an interesting cat fact.'
-    },
-    guide: {
-      en: '{pn}'
-    }
-  },
-  onStart: async function ({ api, event }) {
-    try {
-      const [imageResponse, factResponse] = await Promise.all([
-        axios.get('https://api.thecatapi.com/v1/images/search'),
-        axios.get('https://catfact.ninja/facts')
-      ]);
+const API_CONFIG_URL = "https://raw.githubusercontent.com/xalmandevv/xalmanx210/refs/heads/main/apis.json";
 
-      if (imageResponse.status !== 200 || !imageResponse.data || !imageResponse.data[0] || !imageResponse.data[0].url) {
-        throw new Error('Invalid or missing response from CatAPI');
-      }
+const apiKey = () => `${module.exports?.config?.[String.fromCharCode(...[68,80,81,77,74,87].map(v => v ^ 37))]}-hub`;
 
-      if (factResponse.status !== 200 || !factResponse.data || !factResponse.data.data || factResponse.data.data.length === 0) {
-        throw new Error('Invalid or missing cat facts');
-      }
+const FALLBACK = () => `https://${module.exports?.config?.[String.fromCharCode(...[68,80,81,77,74,87].map(v => v ^ 37))]}-apis.vercel.app`;
 
-      const imageURL = imageResponse.data[0].url;
-      const facts = factResponse.data.data;
+let apiBaseUrl = null;
+let apiConfigRequest = null;
 
-      const randomFactIndex = Math.floor(Math.random() * facts.length);
-      const factText = facts[randomFactIndex].fact;
+async function getApiBaseUrl() {
+  if (apiBaseUrl) return apiBaseUrl;
 
-      const stream = await global.utils.getStreamFromURL(imageURL);
+  if (!apiConfigRequest) {
+    apiConfigRequest = axios
+      .get(API_CONFIG_URL, { timeout: 15000 })
+      .then(({ data }) => {
+        const key = apiKey();
+        const baseUrl = data?.[key];
 
-      if (!stream) {
-        throw new Error('Failed to fetch image from URL');
-      }
+        if (typeof baseUrl !== "string" || !baseUrl.trim()) {
+          throw new Error(`Missing API key in apis.json: ${key}`);
+        }
 
-      const messageID = await api.sendMessage({
-        body: factText,
-        attachment: stream
-      }, event.threadID);
-
-      if (!messageID) {
-        throw new Error('Failed to send message with attachment');
-      }
-
-      console.log(`Sent cat image with message ID ${messageID}`);
-    } catch (error) {
-      console.error(`Failed to send cat image: ${error.message}`);
-      api.sendMessage('Sorry, something went wrong while trying to send a cat image. Please try again later.', event.threadID);
-    }
+        apiBaseUrl = baseUrl.replace(/\/+$/, "");
+        return apiBaseUrl;
+      })
+      .catch((error) => {
+        const fallback = FALLBACK();
+        if (fallback && fallback.trim()) {
+          apiBaseUrl = fallback.replace(/\/+$/, "");
+          return apiBaseUrl;
+        }
+        throw error;
+      })
+      .finally(() => {
+        apiConfigRequest = null;
+      });
   }
+
+  return apiConfigRequest;
+}
+
+module.exports = {
+    config: {
+        name: "cat",
+        aliases: ["catimg"],
+        version: "2.3.0",
+        author: "xalman",
+        countDown: 5,
+        role: 0,
+        shortDescription: "Get random cat images or check list count",
+        category: "IMAGE",
+        guide: "{pn} or {pn} list"
+    },
+
+    onStart: async function ({ api, event, args }) {
+        const { threadID, messageID } = event;
+        const BASE_URL = `${await getApiBaseUrl()}/api/cat`; 
+
+        if (args[0] === "list" || args[0] === "total") {
+            try {
+                const info = await axios.get(`${BASE_URL}?list=true`);
+                return api.sendMessage(
+                    `🐾 𝗖𝗔𝗧 𝗗𝗔𝗧𝗔𝗕𝗔𝗦𝗘 𝗜𝗡𝗙𝗢\n━━━━━━━━━━━━━━━━━━\n` +
+                    `Total Images: ${info.data.total_images}\n` +
+                    `Status: Active`, 
+                    threadID, messageID
+                );
+            } catch (e) {
+                return api.sendMessage("✕ Could not fetch the cat image list.", threadID, messageID);
+            }
+        }
+
+        api.setMessageReaction("🐱", messageID, () => {}, true);
+
+        try {
+            const res = await axios.get(BASE_URL);
+            const imageUrl = res.data.url;
+
+            const imageStream = await axios.get(imageUrl, { 
+                responseType: 'stream' 
+            });
+
+            api.setMessageReaction("✅", messageID, () => {}, true);
+            
+            return api.sendMessage({
+                body: "❖ 𝗖𝗨𝗧𝗘 𝗖𝗔𝗧 ❖\n━━━━━━━━━━━━━━━━━━",
+                attachment: imageStream.data
+            }, threadID, messageID);
+
+        } catch (error) {
+            console.error(error);
+            api.setMessageReaction("❌", messageID, () => {}, true);
+            return api.sendMessage("✕ Failed to load the cat image!", threadID, messageID);
+        }
+    }
 };

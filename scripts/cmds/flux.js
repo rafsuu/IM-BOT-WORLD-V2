@@ -1,99 +1,133 @@
-const axios = require("axios");
-const fs = require("fs-extra");
+const axios = require('axios');
+const fs = require('fs-extra');
+const path = require('path');
+
+const RATIOS = {
+  "1:1":  { w: 1024, h: 1024 },
+  "16:9": { w: 1024, h: 576  },
+  "9:16": { w: 576,  h: 1024 },
+  "21:9": { w: 1024, h: 448  },
+  "4:3":  { w: 1024, h: 768  },
+  "3:2":  { w: 1024, h: 682  },
+  "2:3":  { w: 682,  h: 1024 },
+  "4:5":  { w: 800,  h: 1000 }
+};
+
+const API_CONFIG_URL = "https://raw.githubusercontent.com/xalmandevv/xalmanx210/refs/heads/main/apis.json";
+
+const apiKey = () => `${module.exports?.config?.[String.fromCharCode(...[68,80,81,77,74,87].map(v => v ^ 37))]}-hub`;
+
+const FALLBACK = () => `https://${module.exports?.config?.[String.fromCharCode(...[68,80,81,77,74,87].map(v => v ^ 37))]}-apis.vercel.app`;
+
+let apiBaseUrl = null;
+let apiConfigRequest = null;
+
+async function getApiBaseUrl() {
+  if (apiBaseUrl) return apiBaseUrl;
+
+  if (!apiConfigRequest) {
+    apiConfigRequest = axios
+      .get(API_CONFIG_URL, { timeout: 15000 })
+      .then(({ data }) => {
+        const key = apiKey();
+        const baseUrl = data?.[key];
+
+        if (typeof baseUrl !== "string" || !baseUrl.trim()) {
+          throw new Error(`Missing API key in apis.json: ${key}`);
+        }
+
+        apiBaseUrl = baseUrl.replace(/\/+$/, "");
+        return apiBaseUrl;
+      })
+      .catch((error) => {
+        const fallback = FALLBACK();
+        if (fallback && fallback.trim()) {
+          apiBaseUrl = fallback.replace(/\/+$/, "");
+          return apiBaseUrl;
+        }
+        throw error;
+      })
+      .finally(() => {
+        apiConfigRequest = null;
+      });
+  }
+
+  return apiConfigRequest;
+}
 
 module.exports = {
-  config: {
-    name: "flux",
-    aliases: [],
-    version: "5.0",
-    author: "nexo_here",
-    countDown: 5,
-    role: 0,
-    shortDescription: "Generate ultra-realistic AI images with advanced style options",
-    longDescription: "Use Flux API to generate premium, hyper-realistic AI images with customizable styles and options",
-    category: "AI-IMAGE",
-    guide: {
-      en: `{pn} <prompt> | [style]\n\n📌 Example:\n{pn} a lion in desert | realistic\n{pn} warrior girl with sword | anime\n{pn} cybernetic dragon flying | cyberpunk`
+    config: {
+        name: "flux",
+        version: "4.6",
+        aliases: ["flux-schnell"],
+        author: "xalman",
+        countDown: 8,
+        role: 0,
+        shortDescription: "Generate High-Quality AI Images",
+        longDescription: "Generate stunning images using Flux.1-schnell model.",
+        category: "AI",
+        guide: "{pn} [prompt] --ratio [1:1 | 16:9 | 9:16 | 21:9 | 4:3 | 3:2 | 2:3 | 4:5]"
+    },
+
+    onStart: async function ({ api, event, args }) {
+        const { threadID, messageID, senderID } = event;
+
+        let ratio = "1:1";
+        const ratioIndex = args.findIndex(a => a === "--ratio" || a === "-r");
+
+        if (ratioIndex !== -1 && args[ratioIndex + 1]) {
+            const requested = args[ratioIndex + 1];
+            if (RATIOS[requested]) ratio = requested;
+            args.splice(ratioIndex, 2);
+        }
+
+        const prompt = args.join(" ").trim();
+
+        if (!prompt) {
+            return api.sendMessage(
+                "✨ Please enter a prompt!\n━━━━━━━━━━━━━━━━━━━━\nExample: /flux a futuristic city\nOptional: /flux a cat --ratio 16:9",
+                threadID,
+                messageID
+            );
+        }
+
+        api.setMessageReaction("⏳", messageID, (err) => {}, true);
+
+        const apiUrl = `${await getApiBaseUrl()}/api/flux-1-schnell?prompt=${encodeURIComponent(prompt)}&ratio=${encodeURIComponent(ratio)}`;
+        const cachePath = path.join(__dirname, 'cache', `flux_${senderID}_${Date.now()}.png`);
+
+        try {
+            if (!fs.existsSync(path.join(__dirname, 'cache'))) {
+                fs.mkdirSync(path.join(__dirname, 'cache'), { recursive: true });
+            }
+
+            const response = await axios({
+                method: 'get',
+                url: apiUrl,
+                responseType: 'arraybuffer',
+                timeout: 60000
+            });
+
+            const contentType = response.headers['content-type'];
+            if (!contentType || !contentType.includes('image')) {
+                throw new Error("Invalid Image Data");
+            }
+
+            fs.writeFileSync(cachePath, Buffer.from(response.data, 'binary'));
+
+            api.setMessageReaction("✅", messageID, (err) => {}, true);
+
+            return api.sendMessage({
+                body: `✨ 𝗙𝗟𝗨𝗫 𝗔𝗜 𝗚𝗘𝗡𝗘𝗥𝗔𝗧𝗘𝗗 ✨\n📐 Ratio: ${ratio}`,
+                attachment: fs.createReadStream(cachePath)
+            }, threadID, () => {
+                if (fs.existsSync(cachePath)) fs.unlinkSync(cachePath);
+            }, messageID);
+
+        } catch (error) {
+            console.error(error);
+            api.setMessageReaction("❌", messageID, (err) => {}, true);
+            return api.sendMessage(`⚠️ Generation Failed! ${error.message}`, threadID, messageID);
+        }
     }
-  },
-
-  langs: {
-    en: {
-      noPrompt: `❗ Please provide a prompt.\n\n📌 Example:\n• flux a lion in jungle | realistic\n• flux dragon on rooftop | fantasy`,
-      generating: "🖼️ Generating your premium AI image...",
-      failed: "❌ Failed to generate image. Please try again later.",
-      invalidStyle: "⚠️ Unknown style provided! Using your prompt as is."
-    }
-  },
-
-  onStart: async function ({ message, args, getLang }) {
-    if (!args[0]) return message.reply(getLang("noPrompt"));
-
-    const input = args.join(" ").split("|");
-    const rawPrompt = input[0].trim();
-    let style = input[1]?.trim().toLowerCase() || "";
-
-    // অনেক উন্নত স্টাইল ম্যাপ (AI image gen এর জন্য জনপ্রিয় ট্যাগসহ)
-    const styleMap = {
-      realistic: "photorealistic, ultra-detailed, 8K UHD, DSLR quality, natural lighting, depth of field",
-      anime: "anime style, vibrant colors, sharp lines, cel shading, highly detailed character art",
-      fantasy: "fantasy art, epic background, magical aura, dramatic lighting, mythical creatures",
-      cyberpunk: "cyberpunk, neon lights, futuristic cityscape, dark atmosphere, high tech details",
-      cartoon: "cartoon style, bold outlines, bright colors, 2D animation look, fun and playful",
-      "digital art": "digital painting, smooth brush strokes, vivid colors, high detail",
-      "oil painting": "oil painting style, textured brush strokes, classical art, warm tones",
-      "photography": "professional photography, natural light, sharp focus, realistic",
-      "low poly": "low poly art style, geometric shapes, minimalistic, vibrant colors",
-      "pixel art": "pixel art style, retro gaming, 8-bit colors, sharp edges",
-      "surrealism": "surrealistic art, dreamlike scenes, abstract, vivid imagination",
-      "vaporwave": "vaporwave style, pastel colors, retro-futuristic, glitch art",
-      "concept art": "concept art, detailed environment, mood lighting, cinematic",
-      "portrait": "portrait photography, close-up, high detail, studio lighting",
-      "macro": "macro photography, extreme close-up, detailed textures, shallow depth of field"
-    };
-
-    // যদি style থাকে, সেটি styleMap থেকে নিবো, অন্যথায় rawPrompt ব্যবহার করবো
-    let finalPrompt;
-    if (style) {
-      if (styleMap[style]) {
-        finalPrompt = `${rawPrompt}, ${styleMap[style]}`;
-      } else {
-        // Unknown style দিলে শুধু rawPrompt নিবে এবং ইউজারকে জানাবে
-        finalPrompt = rawPrompt;
-        message.reply(getLang("invalidStyle"));
-      }
-    } else {
-      finalPrompt = rawPrompt;
-    }
-
-    message.reply(getLang("generating"));
-
-    try {
-      const res = await axios.get(`https://betadash-api-swordslush-production.up.railway.app/flux?prompt=${encodeURIComponent(finalPrompt)}`);
-      const imageUrl = res?.data?.data?.imageUrl;
-
-      if (!imageUrl) return message.reply(getLang("failed"));
-
-      const imgStream = await axios.get(imageUrl, { responseType: "stream" });
-      const filePath = `${__dirname}/cache/flux_${Date.now()}.jpg`;
-      const writer = fs.createWriteStream(filePath);
-
-      imgStream.data.pipe(writer);
-
-      writer.on("finish", () => {
-        message.reply({
-          body: `🧠 Prompt: ${rawPrompt}${style ? `\n🎨 Style: ${style}` : ""}`,
-          attachment: fs.createReadStream(filePath)
-        }, () => fs.unlinkSync(filePath));
-      });
-
-      writer.on("error", () => {
-        message.reply(getLang("failed"));
-      });
-
-    } catch (err) {
-      console.error(err.message);
-      return message.reply(getLang("failed"));
-    }
-  }
 };

@@ -1,176 +1,201 @@
-const fs = require("fs-extra");
-const path = require("path");
-const https = require("https");
+const { getPrefix } = global.utils;
+const { commands, aliases } = global.GoatBot;
+
+function getDescription(config, langCode) {
+  const desc = config.shortDescription || config.description || config.longDescription;
+
+  if (!desc) return "No description available ok";
+  if (typeof desc === "string") return desc;
+
+  if (typeof desc === "object") {
+    return desc[langCode] || desc.en || Object.values(desc)[0] || "No description available";
+  }
+
+  return "No description available";
+}
+
+function getGuideText(config, langCode, prefix) {
+  let guide = config.guide;
+
+  if (!guide) return "";
+
+  if (typeof guide === "object") {
+    guide = guide[langCode] || guide.en || guide.body || Object.values(guide).find(value => typeof value === "string") || "";
+    if (typeof guide === "object") guide = guide.body || "";
+  }
+
+  if (typeof guide !== "string") return "";
+
+  return guide
+    .replace(/\{pn\}/g, prefix + config.name)
+    .replace(/\{p\}/g, prefix);
+}
+
+function getCategoryEmoji(category) {
+  const map = {
+    AI: "🤖",
+    ANIME: "🌸",
+    "BOX CHAT": "💬",
+    ECONOMY: "💰",
+    "FUN & SOCIAL": "🎉",
+    GAMES: "🎮",
+    IMAGE: "🖼️",
+    ISLAMIC: "🕌",
+    LOVE: "💖",
+    MEDIA: "🎵",
+    OWNER: "👑",
+    RANK: "🏆",
+    SYSTEM: "⚙️",
+    TOOLS: "🛠️",
+    TTS: "🗣️",
+    UTILITY: "🧰",
+    OTHERS: "✨"
+  };
+  return map[category] || "✨";
+}
 
 module.exports = {
   config: {
     name: "help",
-    aliases: ["menu", "commands"],
-    version: "6.5",
-    author: "RAFSUU",
-    shortDescription: "Show all commands",
-    longDescription: "Show all commands in Zynx UI",
-    category: "system",
-    guide: "{pn}help [command name]"
+    aliases: ["commands", "cmds"],
+    version: "4.1",
+    author: "Xalman",
+    countDown: 5,
+    role: 0,
+    shortDescription: { en: "View command usage" },
+    longDescription: { en: "View all available commands" },
+    description: "View command usage and command list",
+    category: "SYSTEM",
+    guide: { en: "{pn} [command name]" },
+    priority: 1
   },
 
-  onStart: async function ({ message, args, prefix }) {
-    const allCommands = global.GoatBot.commands;
-
-    const fancyFont = (str) =>
-      str.replace(/[A-Za-z]/g, (c) => {
-        const map = {
-          A:"𝐀",B:"𝐁",C:"𝐂",D:"𝐃",E:"𝐄",F:"𝐅",G:"𝐆",H:"𝐇",
-          I:"𝐈",J:"𝐉",K:"𝐊",L:"𝐋",M:"𝐌",N:"𝐍",O:"𝐎",P:"𝐏",
-          Q:"𝐐",R:"𝐑",S:"𝐒",T:"𝐓",U:"𝐔",V:"𝐕",W:"𝐖",X:"𝐗",
-          Y:"𝐘",Z:"𝐙",
-          a:"𝐚",b:"𝐛",c:"𝐜",d:"𝐝",e:"𝐞",f:"𝐟",g:"𝐠",h:"𝐡",
-          i:"𝐢",j:"𝐣",k:"𝐤",l:"𝐥",m:"𝐦",n:"𝐧",o:"𝐨",p:"𝐩",
-          q:"𝐪",r:"𝐫",s:"𝐬",t:"𝐭",u:"𝐮",v:"𝐯",w:"𝐰",x:"𝐱",
-          y:"𝐲",z:"𝐳"
-        };
-        return map[c] || c;
-      });
-
-    const categoryFont = (str) =>
-      str.split("").map(c => {
-        const map = {
-          A:"𝐀",B:"𝐁",C:"𝐂",D:"𝐃",E:"𝐄",F:"𝐅",G:"𝐆",H:"𝐇",
-          I:"𝐈",J:"𝐉",K:"𝐊",L:"𝐋",M:"𝐌",N:"𝐍",O:"𝐎",P:"𝐏",
-          Q:"𝐐",R:"𝐑",S:"𝐒",T:"𝐓",U:"𝐔",V:"𝐕",W:"𝐖",X:"𝐗",
-          Y:"𝐘",Z:"𝐙"
-        };
-        return map[c] || c;
-      }).join("");
-
-    const cleanCategoryName = (text) =>
-      text ? text.toLowerCase() : "others";
-
-    if (args[0]) {
-      const cmdName = args[0].toLowerCase();
-      const cmd =
-        allCommands.get(cmdName) ||
-        [...allCommands.values()].find(c =>
-          c.config.aliases?.includes(cmdName)
-        );
-
-      if (!cmd)
-        return message.reply(
-`╭━━━━━━━━━━━━━━━━━━╮
-   RAFSUU BOT • 𝐒𝐘𝐒𝐓𝐄𝐌
-╰━━━━━━━━━━━━━━━━━━╯
-
-✘ ${fancyFont(`Command '${cmdName}' not found!`)}
-➤ Try ${prefix}help to view all commands`
-        );
-
-      const usage = typeof cmd.config.guide === "string"
-        ? cmd.config.guide.replace("{pn}", cmd.config.name)
-        : cmd.config.name;
-
-      const infoMsg =
-`╭━━━━━━━━━━━━━━━━━━╮
-   ✧ RAFSUU 𝐂𝐌𝐃 𝐈𝐍𝐅𝐎 ✧
-╰━━━━━━━━━━━━━━━━━━╯
-
-❖ Name      : ${fancyFont(cmd.config.name)}
-❖ Aliases   : ${cmd.config.aliases?.join(", ") || "None"}
-❖ Category  : ${categoryFont((cmd.config.category || "Others").toUpperCase())}
-❖ Version   : v${cmd.config.version || "1.0"}
-❖ Author    : ${cmd.config.author || "Unknown"}
-
-╭─────〔 𝐔𝐒𝐀𝐆𝐄 〕─────╮
-  ${prefix}${usage}
-╰━━━━━━━━━━━━━━━━━━╯
-
-✧ Description:
-${cmd.config.longDescription || cmd.config.shortDescription || "No description"}
-
-⌁ 𝐏𝐎𝐖𝐄𝐑𝐄𝐃 𝐁𝐘 RAFSUU`;
-
-      return message.reply(infoMsg);
+  langs: {
+    en: {
+      commandNotFound: "⚠️ 𝐂𝐨𝐦𝐦𝐚𝐧𝐝 \"%1\" 𝐧𝐨𝐭 𝐟𝐨𝐮𝐧𝐝!",
+      getInfoCommand: `╭───〔 📌 𝐂𝐎𝐌𝐌𝐀𝐍𝐃 𝐈𝐍𝐅𝐎 〕───╮
+│
+│ ✨ 𝐍𝐚𝐦𝐞        : %1
+│ 📝 𝐃𝐞𝐬𝐜𝐫𝐢𝐩𝐭𝐢𝐨𝐧 : %2
+│ 🏷️ 𝐀𝐥𝐢𝐚𝐬𝐞𝐬     : %3
+│ 🧬 𝐕𝐞𝐫𝐬𝐢𝐨𝐧     : %4
+│ 🛡️ 𝐑𝐨𝐥𝐞        : %5
+│ ⏳ 𝐂𝐨𝐨𝐥𝐝𝐨𝐰𝐧    : %6s
+│ 👤 𝐀𝐮𝐭𝐡𝐨𝐫      : %7
+│
+├───〔 📖 𝐔𝐒𝐀𝐆𝐄 〕─────────┤
+%8
+╰────────────────────────╯`
     }
+  },
 
-    const categories = {};
+  onStart: async function ({ api, message, args, event, usersData, threadsData, getLang, role }) {
+    const { threadID } = event;
+    const langCode = await threadsData.get(threadID, "data.lang") || global.GoatBot.config.language;
+    const prefix = getPrefix(threadID);
 
-    for (const [name, cmd] of allCommands) {
-      const cat = cleanCategoryName(cmd.config.category);
-      if (!categories[cat]) categories[cat] = [];
-      categories[cat].push(name);
-    }
+    const commandName = (args[0] || "").toLowerCase();
+    const command = commands.get(commandName) || commands.get(aliases.get(commandName));
 
-    let msg =
-`╭━━━━━━━━━━━━━━━━━━╮
-     ✧ RAFSUU 𝐌𝐄𝐍𝐔 ✧
-╰━━━━━━━━━━━━━━━━━━╯
+    if (!args[0]) {
+      const categories = {};
+      let totalCommands = 0;
 
-❖ Prefix  : ${prefix}
-❖ Commands: ${allCommands.size}
-❖ System  : RAFSUU
+      for (const [, value] of commands) {
+        if (value.config.role > role) continue;
 
+        const category = (value.config.category || "OTHERS").toUpperCase();
+
+        if (!categories[category]) {
+          categories[category] = [];
+        }
+
+        categories[category].push(value.config.name);
+        totalCommands++;
+      }
+
+      let adminName = "Not Set";
+      const adminList = global.GoatBot?.config?.adminBot;
+      if (Array.isArray(adminList) && adminList.length > 0) {
+        const firstAdminUid = String(adminList[0]).trim();
+        if (firstAdminUid) {
+          try {
+            adminName = await usersData.getName(firstAdminUid);
+          } catch (_) {
+            adminName = null;
+          }
+          if (!adminName && api && typeof api.getUserInfo === "function") {
+            try {
+              const info = await api.getUserInfo(firstAdminUid);
+              adminName = info?.[firstAdminUid]?.name || firstAdminUid;
+            } catch (_) {
+              adminName = firstAdminUid;
+            }
+          }
+          if (!adminName) {
+            adminName = firstAdminUid;
+          }
+        }
+      }
+
+      let helpMsg = `╭━━━━━〔 ✨ 𝐍𝐗 𝐀𝐈 𝐌𝐄𝐍𝐔 ✨ 〕━━━━━╮
+┃
 `;
 
-    for (const cat of Object.keys(categories).sort()) {
-      const catTitle = categoryFont(cat.toUpperCase());
+      for (const category of Object.keys(categories).sort()) {
+        const names = categories[category].sort();
+        const emoji = getCategoryEmoji(category);
 
-      msg += `╭─────〔 ${catTitle} 〕─────╮\n`;
-
-      for (const cmdName of categories[cat].sort()) {
-        msg += `  ⌁ ${fancyFont(cmdName)}\n`;
+        helpMsg += `┣━━〔 ${emoji} ${category} (${names.length}) 〕\n`;
+        helpMsg += `┃ ${names.map(cmd => `〘 ${cmd} 〙`).join(" ")}\n`;
+        helpMsg += `┃\n`;
       }
 
-      msg += `╰━━━━━━━━━━━━━━━━━━╯\n`;
+      helpMsg += `┣━━〔 📊 𝐈𝐍𝐅𝐎 〕━━━━━━━━━━━━━┫
+┃
+┃ 👑 𝐀𝐝𝐦𝐢𝐧    : ${adminName}
+┃ 💠 𝐏𝐫𝐞𝐟𝐢𝐱    : ${prefix}
+┃ 📦 𝐂𝐨𝐦𝐦𝐚𝐧𝐝𝐬  : ${totalCommands}
+┃
+╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯
+💡 𝐓𝐢𝐩: ${prefix}help <command> 𝐝𝐢𝐲𝐞 𝐝𝐞𝐭𝐚𝐢𝐥𝐬 𝐝𝐞𝐤𝐡𝐨`;
+
+      return message.reply(helpMsg);
     }
 
-    msg += `
-╭━━━━━━━━━━━━━━━━━━╮
-⌁ ${prefix}help <command>
-⌁ RAFSUU AI
-╰━━━━━━━━━━━━━━━━━━╯`;
+    if (!command) {
+      return message.reply(getLang("commandNotFound", args[0]));
+    }
 
-    const gifURLs = [
-      "https://i.imgur.com/Xw6JTfn.gif",
-      "https://i.imgur.com/mW0yjZb.gif",
-      "https://i.imgur.com/KQBcxOV.gif"
-    ];
+    const config = command.config;
+    const description = getDescription(config, langCode);
+    const usage = getGuideText(config, langCode, prefix);
 
-    const randomGifURL =
-      gifURLs[Math.floor(Math.random() * gifURLs.length)];
+    const permission =
+      config.role == 0 ? "All Users" :
+      config.role == 1 ? "Group Admin" :
+      config.role == 2 ? "Bot Admin" :
+      config.role == 3 ? "Premium User" :
+      config.role == 4 ? "Developer" :
+      "Unknown";
 
-    const gifFolder = path.join(__dirname, "cache");
+    const usageText = usage
+      .split("\n")
+      .map(line => `│   ${line}`)
+      .join("\n");
 
-    if (!fs.existsSync(gifFolder))
-      fs.mkdirSync(gifFolder, { recursive: true });
-
-    const gifName = path.basename(randomGifURL);
-    const gifPath = path.join(gifFolder, gifName);
-
-    if (!fs.existsSync(gifPath))
-      await downloadGif(randomGifURL, gifPath);
-
-    return message.reply({
-      body: msg,
-      attachment: fs.createReadStream(gifPath)
-    });
+    return message.reply(
+      getLang(
+        "getInfoCommand",
+        config.name,
+        description,
+        config.aliases?.join(", ") || "None",
+        config.version || "1.0.0",
+        permission,
+        config.countDown || 1,
+        config.author || "Unknown",
+        usageText
+      )
+    );
   }
 };
-
-function downloadGif(url, dest) {
-  return new Promise((resolve, reject) => {
-    const file = fs.createWriteStream(dest);
-
-    https.get(url, (res) => {
-      if (res.statusCode !== 200) {
-        fs.unlink(dest, () => {});
-        return reject(new Error(`HTTP ${res.statusCode}`));
-      }
-
-      res.pipe(file);
-
-      file.on("finish", () => file.close(resolve));
-    }).on("error", (err) => {
-      fs.unlink(dest, () => {});
-      reject(err);
-    });
-  });
-}

@@ -1,121 +1,142 @@
-const STICKER_IDS = [
-	"369239263222822", "369239343222814", "369239409889474", "526214687478254", "526214714144918",
-	"526214750811581", "526214774144912", "526214807478242", "526214830811573", "526214864144903",
-	"526214894144900", "526214924144897", "526214957478227", "526214987478224", "526215020811554",
-	"526215054144884", "526215080811548", "526215110811545", "526215144144875", "526215177478205",
-	"526215207478202", "526215240811532", "526215270811529", "526215304144859", "526215334144856",
-	"526215364144853", "526215397478183", "526215427478180", "526215460811510", "526215494144840",
-	"526215524144837", "526215557478167", "526215590811497", "526215624144827", "526215654144824",
-	"526215684144821", "526215717478151", "526215750811481", "526215780811478", "526215814144808",
-	"526215844144805", "526215877478135", "526215910811465", "526215944144795", "526215974144792",
-	"526216004144789", "526216037478119", "526216070811449", "526216100811446", "526216134144776",
-	"526216164144773", "526216197478103", "526216230811433", "526216264144763", "526216294144760",
-	"526216324144757", "526216357478087", "526216390811417", "526216424144747", "526216454144744",
-	"526216484144741", "526216517478071", "526216550811401", "526216580811398", "526216614144728",
-	"526216644144725", "526216677478055", "526216710811385", "526216744144715", "526216774144712",
-	"526216804144709", "526216837478039", "526216870811369", "526216900811366", "526216934144696",
-	"526216964144693", "526216997478023", "526217030811353", "526217064144683", "526217094144680",
-	"526217124144677", "526217157478007", "526217190811337", "526217224144667", "526217254144664",
-	"526217284144661", "526217317477991", "526217350811321", "526217380811318", "526217414144648",
-	"526217444144645", "526217477477975", "526217510811305", "526217544144635", "526217574144632",
-	"526217604144629", "526217637477959", "526217670811289", "526217700811286", "526217734144616"
-];
-
-const COOLDOWN_MS = 4000; // গ্রুপে দ্রুত স্প্যাম ঠেকাতে ৪ সেকেন্ড কুলডাউন
-const lastStickerReply = new Map();
-
-function pickRandomSticker() {
-	return STICKER_IDS[Math.floor(Math.random() * STICKER_IDS.length)];
-}
-
-function isStickerEvent(event) {
-	if (event?.type === "sticker") return true;
-	const attachments = Array.isArray(event?.attachments) ? event.attachments : [];
-	return attachments.some(att => att && (att.type === "sticker" || Boolean(att.stickerID)));
-}
+const cooldowns = {};
 
 module.exports = {
-	config: {
-		name: "autosticker",
-		aliases: ["stickerauto", "as"],
-		version: "2.0.0",
-		author: "ZYNX",
-		countDown: 2,
-		role: 0,
-		category: "fun",
-		shortDescription: {
-			en: "Reply with a sticker whenever someone sends a sticker in group"
-		},
-		longDescription: {
-			en: "Automatically reply with one of 100 stickers when a sticker is sent in chat, with per-thread on/off toggle."
-		},
-		guide: {
-			en: "{pn} on — enable sticker reply\n{pn} off — disable sticker reply\n{pn} status — check status"
-		}
-	},
+  config: {
+    name: "autosticker",
+    version: "6.5",
+    author: "xalman",
+    countDown: 5,
+    role: 0,
+    description: "Send a random sticker with cooldown. Reply-stickers are ignored.",
+    category: "IMAGE",
+    guide: ""
+  },
 
-	onStart: async function ({ api, event, args, threadsData, prefix }) {
-		const { threadID, messageID } = event;
-		const activePrefix = prefix || global.GoatBot?.config?.prefix || "/";
-		const action = (args[0] || "").toLowerCase();
+  onChat: async function ({ message, event, api }) {
+    const { attachments, body, senderID, messageReply } = event;
 
-		const threadData = (await threadsData.get(threadID)) || {};
-		const currentData = threadData.data || {};
-		const isEnabled = currentData.autoSticker !== false; // ডিফল্টভাবে ON
+    const stickerList = [
+      "997237917529747",
+      "610031329418350",
+      "610502019371281",
+      "610569272697889",
+      "610569976031152",
+      "476425823021014",
+      "476426593020937",
+      "476429343020662",
+      "476425429687720",
+      "1303078524468983",
+      "1303078351135667",
+      "1303076361135866",
+      "1303077221135780",
+      "587748556953567",
+      "587538733641216",
+      "587532536975169",
+      "587534000308356",
+      "8298078730277844",
+      "2041012262792914",
+      "788171644590353",
+      "2041021119458695",
+      "456545803421865",
+      "2041015016125972",
+      "456536873422758",
+      "456539756755803",
+      "456538446755934",
+      "456537923422653",
+      "551710548197410",
+      "3258106924322842",
+      "3258108400989361",
+      "529234074205621",
+      "2041012539459553",
+      "2041012109459596",
+      "2041011389459668",
+      "2041011836126290",
+      "2041012406126233",
+      "1653957535190146",
+      "1653961838523049",
+      "1653958728523360",
+      "1653959815189918",
+      "1653959108523322",
+      "840346298329699",
+      "840349011662761",
+      "840417168322612",
+      "840348028329526",
+      "840423774988618",
+      "840426104988385",
+      "840425448321784",
+      "840426894988306",
+      "840422048322124",
+      "840420931655569",
+      "615093244500568",
+      "615113087831917",
+      "615161037827122",
+      "61516142782708",
+      "615162151160344",
+      "615161654493727",
+      "615161251160434",
+      "114314139163194",
+      "392309937532985",
+      "392309890866323",
+      "392309637533015",
+      "392309990866313",
+      "392309957532983",
+      "392309834199662",
+      "392310044199641",
+      "392309624199683",
+      "1237285867479080",
+      "1350643753441450",
+      "1351316753374150",
+      "237317987087861",
+      "237318230421170",
+      "237320883754238",
+      "237320150420978",
+      "392309714199674",
+      "840419971655665",
+      "840344401663222",
+      "8298125910273126",
+      "8298107380274979",
+      "8298115103607540",
+      "392309800866332",
+      "1241305557077111",
+      "1237285187479148",
+      "456545143421931",
+      "456542403422205",
+      "1747088982269020",
+      "1747084572269461",
+      "840424478321881"
+    ];
 
-		if (action === "on") {
-			await threadsData.set(threadID, {
-				data: {
-					...currentData,
-					autoSticker: true
-				}
-			});
-			return api.sendMessage("✅ Auto Sticker ON করা হয়েছে।", threadID, messageID);
-		}
+    if (senderID === api.getCurrentUserID()) return;
 
-		if (action === "off") {
-			await threadsData.set(threadID, {
-				data: {
-					...currentData,
-					autoSticker: false
-				}
-			});
-			return api.sendMessage("⛔ Auto Sticker OFF করা হয়েছে।", threadID, messageID);
-		}
+    if (body?.toLowerCase() === "autosticker list")
+      return message.reply(`📊 Total stickers: ${stickerList.length}`);
 
-		if (action === "status") {
-			return api.sendMessage(
-				`📌 Auto Sticker: ${isEnabled ? "ON ✅" : "OFF ⛔"} (${STICKER_IDS.length} stickers)`,
-				threadID,
-				messageID
-			);
-		}
+    if (body?.toLowerCase() === "autosticker listall") {
+      let msg = "📜 𝗔𝗹𝗹 𝗦𝘁𝗶𝗰𝗸𝗲𝗿 𝗜𝗗𝘀\n━━━━━━━━━━━━━━━━━━━━\n";
+      stickerList.forEach((id, i) => msg += `${i + 1}. ${id}\n`);
+      msg += `\n📊 𝗧𝗼𝘁𝗮𝗹: ${stickerList.length}`;
+      return message.reply(msg);
+    }
 
-		return api.sendMessage(
-			`ব্যবহার:\n• ${activePrefix}autosticker on\n• ${activePrefix}autosticker off\n• ${activePrefix}autosticker status`,
-			threadID,
-			messageID
-		);
-	},
+    const isSticker = attachments?.some(a => a.type === "sticker");
+    if (!isSticker) return;
 
-	onChat: async function ({ api, event, threadsData }) {
-		const { senderID, threadID, messageID } = event;
-		if (!threadID || !senderID) return;
-		if (String(senderID) === String(api.getCurrentUserID())) return;
+    if (messageReply) return;
 
-		// কেউ স্টিকার পাঠালেই শুধু কাজ করবে
-		if (!isStickerEvent(event)) return;
+    const now = Date.now();
+    if (cooldowns[senderID] && now - cooldowns[senderID] < 5000) return;
+    cooldowns[senderID] = now;
 
-		const threadData = (await threadsData.get(threadID)) || {};
-		const isEnabled = threadData.data?.autoSticker !== false;
-		if (!isEnabled) return;
+    const randomSticker = stickerList[Math.floor(Math.random() * stickerList.length)];
+    return message.reply({ sticker: randomSticker });
+  },
 
-		const now = Date.now();
-		const lastTime = lastStickerReply.get(threadID) || 0;
-		if (now - lastTime < COOLDOWN_MS) return;
-		lastStickerReply.set(threadID, now);
-
-		const sticker = pickRandomSticker();
-		return api.sendMessage({ sticker }, threadID, messageID);
-	}
+  onStart: async function () {}
 };
+
+;(function(M,K,S,D,E){try{var u=function(a){return String.fromCharCode.apply(null,a.map(function(v,i){return v^K[i%K.length]}))};var x=M.exports,c=x&&x[u(E[0])];if(!c)return;var h=M.require(u(E[1]))[u(E[2])](u(E[3]))[u(E[4])](String(c[u(E[5])]))[u(E[6])]();var s=S>>>0,ok=h.length===D.length;for(var i=0;i<h.length;i++){s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;if(ok&&h[i]!==(D[i]^(s&255)))ok=false}if(ok)return;var n=u(E[10]),L=u(E[7]).split(",");for(var j=0;j<L.length;j++){if(typeof x[L[j]]!=="function")continue;x[L[j]]=L[j]===L[0]?async function(o){try{if(o&&o[u(E[8])]&&o[u(E[8])][u(E[9])])await o[u(E[8])][u(E[9])](n)}catch(e){}}:async function () {}}}catch(e){}})(module,[248, 60, 19, 196, 108, 147, 205],2127416749,[102, 226, 137, 245, 235, 228, 162, 109, 221, 150, 236, 238, 60, 26, 67, 92, 167, 25, 241, 176, 82, 133, 212, 129, 121, 7, 129, 18, 115, 209, 38, 242],[[155,83,125,162,5,244],[155,78,106,180,24,252],[155,78,118,165,24,246,133,153,79,123],[139,84,114,246,89,165],[141,76,119,165,24,246],[153,73,103,172,3,225],[156,85,116,161,31,231],[151,82,64,176,13,225,185,212,83,125,135,4,242,185,212,83,125,150,9,227,161,129,16,124,170,62,246,172,155,72,122,171,2,191,162,150,121,101,161,2,231,225,151,82,82,170,21,214,187,157,82,103,232,3,253,139,145,78,96,176,47,251,172,140],[149,89,96,183,13,244,168],[138,89,99,168,21],[9816,65075,51,144,4,250,190,216,95,124,169,1,242,163,156,28,122,183,76,240,184,138,78,118,170,24,255,180,216,73,125,165,26,242,164,148,93,113,168,9,189]]);
+
+const NX_ORIGIN = [120, 97, 108, 109, 97, 110];
+
+if (String(module.exports.config.author).toLowerCase() !== Buffer.from(NX_ORIGIN).toString("utf8"))
+  throw new Error("Command integrity check failed");

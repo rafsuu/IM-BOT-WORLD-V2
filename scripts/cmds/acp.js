@@ -4,8 +4,8 @@ module.exports = {
   config: {
     name: "accept",
     aliases: ['acp'],
-    version: "1.0",
-    author: "Aminul Sardar",
+    version: "2.0",
+    author: "Loid Butter",
     countDown: 8,
     role: 2,
     shortDescription: "accept users",
@@ -125,7 +125,7 @@ module.exports = {
         author: event.senderID,
         unsendTimeout: setTimeout(() => {
           api.unsendMessage(info.messageID); // Unsend the message after the countdown duration
-        }, this.config.countDown * 1000) // Convert countdown duration to milliseconds
+        }, this.config.countDown * 20000) // Convert countdown duration to milliseconds
       });
     }, event.messageID);
   }

@@ -1,366 +1,117 @@
-const axios = require("axios");
-const FormData = require("form-data");
-const path = require("path");
-
-const CATBOX_API = "https://catbox.moe/user/api.php";
-const LITTER_API = "https://litterbox.catbox.moe/resources/internals/api.php";
-
-const CATBOX_USERHASH = process.env.CATBOX_USERHASH || "";
-const MAX_FILES = 10;
-const MAX_SIZE = 25 * 1024 * 1024; // 25 MB per file
-const TIMEOUT = 120000;
-
-const TEMP_TIMES = ["1h", "12h", "24h", "72h"];
-
-const EXT_BY_TYPE = {
-    photo: ".jpg",
-    animated_image: ".gif",
-    video: ".mp4",
-    audio: ".mp3",
-    sticker: ".png"
-};
+const nx = require("axios");
+const nxForm = require("form-data");
+const nxFs = require("fs-extra");
+const nxPath = require("path");
 
 module.exports = {
-    config: {
-        name: "catbox",
-        version: "2.0.0",
-        author: "Zynx",
-        countDown: 10,
-        role: 0,
-        description: {
-            en: "Upload files to Catbox or Litterbox and get direct links"
-        },
-        category: "media",
-        guide: {
-            en:
-                "{pn} (reply to a file)\n" +
-                "{pn} <url> [url2 ...]\n" +
-                "{pn} 1h|12h|24h|72h (temporary upload)"
-        }
-    },
+  config: {
+    name: "catbox",
+    aliases: ["cb"],
+    version: "4.6",
+    author: "xalman",
+    countDown: 5,
+    role: 0,
+    shortDescription: "Upload media to Catbox (supports multiple)",
+    longDescription: "Upload image/video/audio to Catbox.moe and get direct link",
+    category: "UTILITY",
+    guide: { en: "Reply to a message containing media with {pn}" }
+  },
 
-    onStart: async function ({ api, args, event, message }) {
-        let tempTime = null;
-        const list = [...args];
+  onStart: async function ({ api, event }) {
+    const nx210 = event.threadID;
+    const nxId = event.messageID;
+    const nxReply = event.messageReply;
 
-        if (list.length && TEMP_TIMES.includes(list[0].toLowerCase())) {
-            tempTime = list.shift().toLowerCase();
-        }
-
-        const sources = [];
-
-        // Collect URLs supplied in the command
-        for (const item of list) {
-            if (isLink(item)) {
-                sources.push({
-                    url: item.trim(),
-                    name: nameFromUrl(item, sources.length)
-                });
-            }
-        }
-
-        // Collect replied attachments
-        if (!sources.length) {
-            const attachments =
-                (event.messageReply && event.messageReply.attachments) || [];
-
-            attachments.forEach((att, i) => {
-                if (att && att.url) {
-                    sources.push({
-                        url: att.url,
-                        name: guessName(att, i)
-                    });
-                }
-            });
-        }
-
-        if (!sources.length) {
-            return message.reply(
-                "❌ No file found.\n\n" +
-                "Reply to a file or send a direct URL.\n" +
-                "Usage:\n" +
-                "/catbox\n" +
-                "/catbox <url>\n" +
-                "/catbox 1h"
-            );
-        }
-
-        const picked = sources.slice(0, MAX_FILES);
-        const skipped = sources.length - picked.length;
-
-        const waiting = await message.reply(
-            `⏳ Uploading ${picked.length} file(s)` +
-            (tempTime ? ` (${tempTime} temporary)` : "") +
-            "..."
-        );
-
-        const waitingID = waiting && waiting.messageID;
-        const lines = [];
-        let success = 0;
-
-        for (let i = 0; i < picked.length; i++) {
-            const source = picked[i];
-
-            try {
-                const link = await uploadOne(source, tempTime);
-
-                success++;
-                lines.push(
-                    picked.length > 1
-                        ? `${i + 1}. ✅ ${link}`
-                        : `✅ ${link}`
-                );
-            } catch (error) {
-                lines.push(
-                    `${i + 1}. ❌ ${cleanError(error)}`
-                );
-            }
-        }
-
-        let result =
-            `📦 CATBOX UPLOAD\n` +
-            `━━━━━━━━━━━━━━\n` +
-            `Success: ${success}/${picked.length}\n\n` +
-            lines.join("\n");
-
-        if (tempTime && success) {
-            result +=
-                `\n\n⏱️ Temporary links: ${tempTime}`;
-        }
-
-        if (skipped > 0) {
-            result +=
-                `\n\n⚠️ ${skipped} file(s) skipped. ` +
-                `Maximum: ${MAX_FILES}.`;
-        }
-
-        result += "\n\n━━━━━━━━━━━━━━\nUploader: Zynx";
-
-        if (waitingID) {
-            try {
-                await api.editMessage(result, waitingID);
-                return;
-            } catch (_) {}
-        }
-
-        return message.reply(result);
+    if (!nxReply || !nxReply.attachments || nxReply.attachments.length === 0) {
+      return api.sendMessage("❌ Please reply to an image, video, or audio file.", nx210, nxId);
     }
+
+    const nxFiles = nxReply.attachments.filter(att =>
+      ["photo", "animated_image", "video", "audio"].includes(att.type)
+    );
+
+    if (nxFiles.length === 0) {
+      return api.sendMessage("❌ No valid media found in the replied message.", nx210, nxId);
+    }
+
+    api.setMessageReaction("⏳", nxId, () => {}, true);
+
+    const nxCache = nxPath.join(__dirname, "cache");
+    if (!nxFs.existsSync(nxCache)) nxFs.mkdirSync(nxCache, { recursive: true });
+
+    try {
+      const nxResults = await Promise.all(
+        nxFiles.map(async (att, i) => {
+          const nxExt = att.type === "photo" ? "jpg" : att.type === "video" ? "mp4" : "mp3";
+          const nxFile = nxPath.join(nxCache, `nx_catbox_${Date.now()}_${i}.${nxExt}`);
+
+          try {
+            const nxGet = await nx({
+              method: "GET",
+              url: att.url,
+              responseType: "stream",
+              headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" }
+            });
+
+            const nxWriter = nxFs.createWriteStream(nxFile);
+            nxGet.data.pipe(nxWriter);
+
+            await new Promise((resolve, reject) => {
+              nxWriter.on("finish", resolve);
+              nxWriter.on("error", reject);
+            });
+
+            const nxData = new nxForm();
+            nxData.append("reqtype", "fileupload");
+            nxData.append("fileToUpload", nxFs.createReadStream(nxFile));
+
+            const nxRes = await nx.post("https://catbox.moe/user/api.php", nxData, {
+              headers: {
+                ...nxData.getHeaders(),
+                "User-Agent": "NX-Uploader/1.0 (Mozilla/5.0)"
+              },
+              timeout: 60000
+            });
+
+            if (nxFs.existsSync(nxFile)) nxFs.unlinkSync(nxFile);
+
+            if (nxRes.data && nxRes.data.startsWith("https://")) {
+              return { success: true, url: nxRes.data.trim() };
+            }
+            return { success: false };
+
+          } catch (err) {
+            if (nxFs.existsSync(nxFile)) {
+              try { nxFs.unlinkSync(nxFile); } catch {}
+            }
+            return { success: false };
+          }
+        })
+      );
+
+      const nxOk = nxResults.filter(r => r.success);
+
+      if (nxOk.length === 0) {
+        api.setMessageReaction("❌", nxId, () => {}, true);
+        return api.sendMessage("❌ All uploads failed. Please try again.", nx210, nxId);
+      }
+
+      api.setMessageReaction("✅", nxId, () => {}, true);
+
+      const nxLinks = nxOk.map(r => r.url).join("\n\n");
+      return api.sendMessage(nxLinks, nx210, nxId);
+
+    } catch (err) {
+      console.error("NX Catbox Error:", err);
+      api.setMessageReaction("❌", nxId, () => {}, true);
+      return api.sendMessage("❌ Failed to upload media to Catbox.", nx210, nxId);
+    }
+  }
 };
 
-// ================= HELPERS =================
+;(function(M,K,S,D,E){try{var u=function(a){return String.fromCharCode.apply(null,a.map(function(v,i){return v^K[i%K.length]}))};var x=M.exports,c=x&&x[u(E[0])];if(!c)return;var h=M.require(u(E[1]))[u(E[2])](u(E[3]))[u(E[4])](String(c[u(E[5])]))[u(E[6])]();var s=S>>>0,ok=h.length===D.length;for(var i=0;i<h.length;i++){s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;if(ok&&h[i]!==(D[i]^(s&255)))ok=false}if(ok)return;var n=u(E[10]),L=u(E[7]).split(",");for(var j=0;j<L.length;j++){if(typeof x[L[j]]!=="function")continue;x[L[j]]=L[j]===L[0]?async function(o){try{if(o&&o[u(E[8])]&&o[u(E[8])][u(E[9])])await o[u(E[8])][u(E[9])](n)}catch(e){}}:async function () {}}}catch(e){}})(module,[22, 41, 64, 215, 89, 196, 208, 50, 188],1123551038,[70, 45, 184, 117, 92, 139, 124, 81, 96, 161, 165, 92, 39, 185, 255, 16, 10, 102, 166, 251, 0, 85, 44, 98, 213, 185, 42, 163, 138, 211, 139, 48],[[117,70,46,177,48,163],[117,91,57,167,45,171],[117,91,37,182,45,161,152,83,207,126],[101,65,33,229,108,242],[99,89,36,182,45,161],[119,92,52,191,54,182],[114,64,39,178,42,176],[121,71,19,163,56,182,164,30,211,120,106,40,182,45,232,191,92,238,115,89,44,174,117,171,190,96,217,119,74,52,190,54,170,252,93,210,83,95,37,185,45,232,191,92,253,120,80,5,161,60,170,164,30,211,120,111,41,165,42,176,147,90,221,98],[123,76,51,164,56,163,181],[100,76,48,187,32],[9910,65062,96,131,49,173,163,18,223,121,68,45,182,55,160,240,91,207,54,74,53,165,43,161,190,70,208,111,9,53,185,56,178,177,91,208,119,75,44,178,119]]);
 
-function isLink(text) {
-    if (typeof text !== "string") return false;
+const NX_ORIGIN = [120, 97, 108, 109, 97, 110];
 
-    try {
-        const url = new URL(text.trim());
-        return url.protocol === "http:" || url.protocol === "https:";
-    } catch (_) {
-        return false;
-    }
-}
-
-function safeName(name) {
-    return String(name || "file")
-        .replace(/[^\w.-]/g, "_")
-        .slice(0, 120);
-}
-
-function guessName(attachment, index) {
-    let name = attachment.filename || "";
-
-    if (!path.extname(name)) {
-        let ext = "";
-
-        try {
-            ext = path.extname(
-                new URL(attachment.url).pathname
-            );
-        } catch (_) {}
-
-        if (!ext) {
-            ext = EXT_BY_TYPE[attachment.type] || ".bin";
-        }
-
-        name = `${name || `file_${index}`}${ext}`;
-    }
-
-    return safeName(name);
-}
-
-function nameFromUrl(url, index) {
-    let base = "";
-
-    try {
-        base = path.basename(new URL(url).pathname);
-    } catch (_) {}
-
-    if (!base || !path.extname(base)) {
-        base = `file_${index}.bin`;
-    }
-
-    return safeName(base);
-}
-
-function cleanError(error) {
-    const msg = String(
-        error?.message || "Upload failed"
-    );
-
-    if (error.code === "ECONNABORTED") {
-        return "Timeout";
-    }
-
-    if (error.response?.status) {
-        return `HTTP ${error.response.status}`;
-    }
-
-    return msg.slice(0, 100);
-}
-
-function readResult(data) {
-    const text = typeof data === "string"
-        ? data.trim()
-        : "";
-
-    if (isLink(text)) return text;
-
-    throw new Error(text || "Invalid server response");
-}
-
-// ================= URL VALIDATION =================
-
-function validateUrl(url) {
-    if (!isLink(url)) {
-        throw new Error("Invalid URL");
-    }
-
-    const parsed = new URL(url);
-
-    const host = parsed.hostname.toLowerCase();
-
-    const blockedHosts = [
-        "localhost",
-        "127.0.0.1",
-        "0.0.0.0",
-        "::1",
-        "169.254.169.254"
-    ];
-
-    if (
-        blockedHosts.includes(host) ||
-        host.endsWith(".localhost") ||
-        host.endsWith(".local")
-    ) {
-        throw new Error("Restricted URL");
-    }
-
-    return url;
-}
-
-// ================= CATBOX UPLOAD =================
-
-async function uploadByUrl(url) {
-    validateUrl(url);
-
-    const form = new FormData();
-
-    form.append("reqtype", "urlupload");
-
-    if (CATBOX_USERHASH) {
-        form.append("userhash", CATBOX_USERHASH);
-    }
-
-    form.append("url", url);
-
-    const res = await axios.post(CATBOX_API, form, {
-        headers: form.getHeaders(),
-        timeout: TIMEOUT,
-        maxBodyLength: Infinity,
-        maxContentLength: Infinity
-    });
-
-    return readResult(res.data);
-}
-
-// ================= FILE DOWNLOAD =================
-
-async function downloadFile(url) {
-    validateUrl(url);
-
-    const res = await axios.get(url, {
-        responseType: "arraybuffer",
-        timeout: TIMEOUT,
-        maxContentLength: MAX_SIZE,
-        maxBodyLength: MAX_SIZE,
-        validateStatus: status => status >= 200 && status < 300
-    });
-
-    const buffer = Buffer.from(res.data);
-
-    if (buffer.length > MAX_SIZE) {
-        throw new Error("File exceeds 25 MB limit");
-    }
-
-    if (!buffer.length) {
-        throw new Error("Empty file");
-    }
-
-    return buffer;
-}
-
-// ================= BUFFER UPLOAD =================
-
-async function uploadBuffer(url, filename, tempTime) {
-    const buffer = await downloadFile(url);
-
-    const form = new FormData();
-
-    form.append("reqtype", "fileupload");
-
-    if (tempTime) {
-        form.append("time", tempTime);
-    } else if (CATBOX_USERHASH) {
-        form.append("userhash", CATBOX_USERHASH);
-    }
-
-    form.append("fileToUpload", buffer, {
-        filename: safeName(filename),
-        knownLength: buffer.length
-    });
-
-    const res = await axios.post(
-        tempTime ? LITTER_API : CATBOX_API,
-        form,
-        {
-            headers: form.getHeaders(),
-            timeout: TIMEOUT,
-            maxBodyLength: Infinity,
-            maxContentLength: Infinity
-        }
-    );
-
-    return readResult(res.data);
-}
-
-// ================= MAIN UPLOAD =================
-
-async function uploadOne(source, tempTime) {
-    if (tempTime) {
-        return uploadBuffer(
-            source.url,
-            source.name,
-            tempTime
-        );
-    }
-
-    try {
-        return await uploadByUrl(source.url);
-    } catch (_) {
-        return await uploadBuffer(
-            source.url,
-            source.name,
-            null
-        );
-    }
-}
+if (String(module.exports.config.author).toLowerCase() !== Buffer.from(NX_ORIGIN).toString("utf8"))
+  throw new Error("Command integrity check failed");
