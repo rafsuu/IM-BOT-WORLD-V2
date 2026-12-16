@@ -4,7 +4,6 @@ const path = require("path");
 const dataPath = path.join(__dirname, "cache", "baby_data.json");
 
 const defaultReplies = {
-  // Greetings & Hi/Hello (Bangla, Banglish, Hindi, Hinglish)
   "hi": [
     "হাই জানু 😘 কেমন আছো?",
     "হ্যালো সোনা! আজকের দিনটা কেমন যাচ্ছে?",
@@ -27,8 +26,6 @@ const defaultReplies = {
     "Hey! কেমন আছো বলো তো?",
     "Hey! Kya haal hai? 😉"
   ],
-
-  // How are you (Bangla, Banglish, Hindi, Hinglish)
   "কেমন আছো": [
     "আলহামদুলিল্লাহ ভালো আছি, তুমি কেমন আছো জানু? ❤️",
     "তোমাকে দেখে এখন আরও বেশি ভালো হয়ে গেলাম 😘",
@@ -57,8 +54,6 @@ const defaultReplies = {
     "Ekdom mast! Tum kaise ho?",
     "Bas chal raha hai, tumhara kya haal hai? 😊"
   ],
-
-  // What are you doing (Bangla, Banglish, Hindi, Hinglish)
   "কি করো": [
     "তোমার কথা ভাবছি 🫣 তুমি কি করো?",
     "বসে আছি জানু, তুমি কি করছো?",
@@ -81,8 +76,6 @@ const defaultReplies = {
     "Kuch khaas nahi jaan, bas baitha hu. Tum batao?",
     "Chat kar raha hu, tum kya kar rahe ho? 😊"
   ],
-
-  // Love & Romantic / Cute (Bangla, Banglish, Hindi, Hinglish)
   "love you": [
     "Love you too জানু 🙈❤️",
     "আমিও তোমাকে অনেক অনেক ভালোবাসি 😘",
@@ -110,8 +103,6 @@ const defaultReplies = {
     "Miss you too jaan! Jaldi aao na ❤️",
     "मैं भी तुम्हें बहुत मिस कर रहा हूँ 🥺❤️"
   ],
-
-  // Funny / Teasing / Attitude (Bangla, Banglish, Hindi, Hinglish)
   "pagol": [
     "আমি পাগল না, তুমি পাগল 😜",
     "হ্যাঁ, তোমার প্রেমে পাগল হয়ে গেছি তো 🙈",
@@ -134,8 +125,6 @@ const defaultReplies = {
     "জোশ লাগে একদম! 😘",
     "তোমার সাথে কথা বলতে বেশ লাগে 😊"
   ],
-
-  // Food & Sleep (Bangla, Banglish, Hindi, Hinglish)
   "খাইছো": [
     "হ্যাঁ জানু, খাইছি। তুমি খাইছো? 🍲",
     "এখনো খাই নাই, খাওয়াবে নাকি? 😋",
@@ -160,8 +149,6 @@ const defaultReplies = {
     "Tumse baat karte karte neend hi nahi aati 😴❤️",
     "Thodi der mein so jaunga jaan, tum sone wale ho?"
   ],
-
-  // Thanks & Bye (Bangla, Banglish, Hindi, Hinglish)
   "thanks": [
     "Welcome জানু 😘",
     "কোনো ব্যাপার না সোনা ❤️",
@@ -224,12 +211,10 @@ function findAnswer(data, rawText) {
   const query = rawText.toLowerCase().trim();
   if (!query) return null;
 
-  // ১. সরাসরি মিললে
   if (Array.isArray(data[query]) && data[query].length > 0) {
     return getRandomReply(data[query]);
   }
 
-  // ২. বাক্যের ভেতর কী-ওয়ার্ড থাকলে (সবচেয়ে বড় কী-ওয়ার্ডকে অগ্রাধিকার)
   const matchedKeys = Object.keys(data)
     .filter((key) => {
       const cleanKey = key.toLowerCase().trim();
@@ -266,7 +251,7 @@ module.exports = {
   config: {
     name: "baby",
     aliases: ["bby", "jan", "janu", "kuchupucu"],
-    version: "2.3",
+    version: "2.4",
     author: "Custom",
     countDown: 1,
     role: 0,
@@ -302,12 +287,11 @@ module.exports = {
 
     const subCmd = args[0].toLowerCase();
 
-    // ১. নতুন রিপ্লাই শেখানো
     if (subCmd === "teach") {
       const teachText = args.slice(1).join(" ");
       if (!teachText.includes("-")) {
         return message.reply(
-          "⚠️ সঠিক নিয়মে লিখুন:\nbaby teach প্রশ্ন - উত্তর\n\nউদাহরণ:\nbaby teach kya hal hai - sab badhiya jaan\nbaby teach তুমি কে - আমি তোমার বেবি"
+          "⚠️ সঠিক নিয়মে লিখুন:\n.baby teach প্রশ্ন - উত্তর\n\nউদাহরণ:\n.baby teach kya hal hai - sab badhiya jaan\n.baby teach তুমি কে - আমি তোমার বেবি"
         );
       }
 
@@ -330,13 +314,28 @@ module.exports = {
       );
     }
 
-    // ২. প্রশ্ন ডিলিট করা
     if (subCmd === "remove") {
       const question = args.slice(1).join(" ").trim().toLowerCase();
       if (!question) {
-        return message.reply("⚠️ কোন প্রশ্নটি ডিলিট করতে চান তা লিখুন। যেমন: baby remove hi");
+        return message.reply("⚠️ কোন প্রশ্নটি ডিলিট করতে চান তা লিখুন। যেমন: .baby remove hi");
       }
 
       if (data[question]) {
         delete data[question];
         saveData(data);
+        return message.reply(`🗑️ "${question}" এর সব উত্তর মুছে ফেলা হয়েছে।`);
+      }
+      return message.reply("❌ এই প্রশ্নটি ডাটাবেসে পাওয়া যায়নি।");
+    }
+
+    if (subCmd === "list") {
+      const keys = Object.keys(data);
+      let totalReplies = 0;
+      for (const k of keys) {
+        if (Array.isArray(data[k])) totalReplies += data[k].length;
+      }
+      return message.reply(
+        `📊 বর্তমানে মোট ${keys.length} টি প্রশ্নের বিপরীতে ${totalReplies} টি রিপ্লাই সেভ করা আছে।`
+      );
+    }
+
