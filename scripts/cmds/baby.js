@@ -1,300 +1,342 @@
-const axios = require('axios');
+const fs = require("fs-extra");
+const path = require("path");
 
-const APIS = "https://raw.githubusercontent.com/aryannix/stuffs/master/raw/apis.json";
-const SECONDARY_API = "https://noobs-api.top/dipto";
-let PRIMARY_API = null;
+const dataPath = path.join(__dirname, "cache", "baby_data.json");
 
-async function baseApiUrl() {
-    if (PRIMARY_API) return PRIMARY_API;
-    const { data } = await axios.get(APIS, { timeout: 15000 });
-    if (!data || typeof data.api !== "string" || !data.api.trim()) {
-        throw new Error("Invalid JSON format or missing 'api' field in GitHub.");
-    }
-    PRIMARY_API = data.api.trim().replace(/\/+$/, "");
-    return PRIMARY_API;
-}
+const defaultReplies = {
+  // Greetings & Hi/Hello (Bangla, Banglish, Hindi, Hinglish)
+  "hi": [
+    "হাই জানু 😘 কেমন আছো?",
+    "হ্যালো সোনা! আজকের দিনটা কেমন যাচ্ছে?",
+    "হাই! আমাকে মনে পড়েছে? 🥺",
+    "হ্যালো জান, বলো কি বলবা?",
+    "Hi! Kemon acho tumi? ❤️",
+    "हाय जानू! कैसे हो? 😘",
+    "Hi! Kya chal raha hai? 😊"
+  ],
+  "hello": [
+    "হ্যালো জানু 🥰 কি খবর?",
+    "হ্যালো! আমি কিন্তু তোমার অপেক্ষায় ছিলাম 😘",
+    "Hello! Ki obostha?",
+    "हेलो! कैसे हो आप? ❤️",
+    "Hello jaan! Batao kya baat hai?"
+  ],
+  "hey": [
+    "Hey there! 😘 বলো কি অবস্থা?",
+    "হেই জান, কি করছো?",
+    "Hey! কেমন আছো বলো তো?",
+    "Hey! Kya haal hai? 😉"
+  ],
 
-function looksLikeErrorPayload(raw) {
-    if (!raw || typeof raw !== "object") return true;
-    if (raw.error) return true;
-    const text = `${raw.reply ?? ""} ${raw.message ?? ""}`;
-    return /cannot read propert|undefined|is not a function|internal server error|^error:/i.test(text);
-}
+  // How are you (Bangla, Banglish, Hindi, Hinglish)
+  "কেমন আছো": [
+    "আলহামদুলিল্লাহ ভালো আছি, তুমি কেমন আছো জানু? ❤️",
+    "তোমাকে দেখে এখন আরও বেশি ভালো হয়ে গেলাম 😘",
+    "একদম চমৎকার! তোমার খবর কি বলো?",
+    "ভালোই আছি, তবে তোমার কথা ভাবতে ভাবতে একটু বোর হয়ে যাচ্ছিলাম 🥺",
+    "জ্বী ভালো আছি, আপনি কেমন আছেন?"
+  ],
+  "kemon acho": [
+    "Valo achi jan, tumi kemon acho? ❤️",
+    "Ekdom joss! Tomar khobor ki?",
+    "Tomake dekhe ekhon aro valo hoye gelam 😘",
+    "Valo achi, tumi ki koro?"
+  ],
+  "ki khobor": [
+    "এইতো ভালো, তোমার কি খবর বলো? 😊",
+    "খবর তো ভালোই, তবে তোমার কোনো খবর নাই কেন? 🧐",
+    "সব ঠিকঠাক! তুমি কেমন আছো?"
+  ],
+  "kaise ho": [
+    "मैं बिल्कुल ठीक हूँ जानू, तुम कैसे हो? ❤️",
+    "बढ़िया हूँ! तुम्हें देखकर और अच्छा लग गया 😘",
+    "मस्त हूँ एकदम! तुम बताओ क्या हाल है?"
+  ],
+  "kya hal hai": [
+    "Sab badhiya hai jaan! Tum batao kya hal hai? ❤️",
+    "Ekdom mast! Tum kaise ho?",
+    "Bas chal raha hai, tumhara kya haal hai? 😊"
+  ],
 
-function normalize(raw, source) {
-    return {
-        ...raw,
-        reply: raw.reply ?? "🤔 I couldn't come up with a reply.",
-        message: raw.message ?? "✅ Done (the API didn't send a confirmation message).",
-        _source: source
-    };
-}
+  // What are you doing (Bangla, Banglish, Hindi, Hinglish)
+  "কি করো": [
+    "তোমার কথা ভাবছি 🫣 তুমি কি করো?",
+    "বসে আছি জানু, তুমি কি করছো?",
+    "মেসেজের রিপ্লাই দিচ্ছি আর তোমার কথা ভাবছি 😘",
+    "কিছু না, এমনিই আছি। তোমার খবর কি?"
+  ],
+  "ki koro": [
+    "Tomar kotha vabi 🫣 tumi ki koro?",
+    "Bose achi jan, kichu korar nai.",
+    "Chat kortesi, tumi ki korcho?",
+    "Kichu na, emni time pass kortesi."
+  ],
+  "kya kar rahe ho": [
+    "तुम्हारी ही यादों में खोया हूँ 🫣 तुम क्या कर रहे हो?",
+    "बस बैठा हूँ जानू, तुम बताओ?",
+    "मैसेज का रिप्लाई दे रहा हूँ और तुम्हारे बारे में सोच रहा हूँ 😘"
+  ],
+  "kya kr rhe ho": [
+    "Tumhari yaad aa rahi thi 🫣 tum kya kr rhe ho?",
+    "Kuch khaas nahi jaan, bas baitha hu. Tum batao?",
+    "Chat kar raha hu, tum kya kar rahe ho? 😊"
+  ],
 
-async function callApi(endpoint, params = {}, useFallback = true, trustPrimary = false) {
-    let firstError;
-    try {
-        const base = await baseApiUrl();
-        const { data } = await axios.get(`${base}${endpoint}`, { params, timeout: 20000 });
-        if (trustPrimary && data && typeof data === "object") return normalize(data, "apisx");
-        if (!looksLikeErrorPayload(data)) return normalize(data, "apisx");
-        firstError = new Error(`baby-apisx returned a bad payload: ${JSON.stringify(data)}`);
-    } catch (e) {
-        firstError = e;
-        PRIMARY_API = null;
-    }
+  // Love & Romantic / Cute (Bangla, Banglish, Hindi, Hinglish)
+  "love you": [
+    "Love you too জানু 🙈❤️",
+    "আমিও তোমাকে অনেক অনেক ভালোবাসি 😘",
+    "Aww! Love you unlimited জান ❤️",
+    "Love you too jaan! Bahut pyaar hai ❤️😘",
+    "मैं भी तुमसे बहुत प्यार करता हूँ 🙈❤️"
+  ],
+  "ভালোবাসি": [
+    "আমিও তোমাকে অনেক ভালোবাসি জানু ❤️😘",
+    "সত্যি বলছো? আমার তো লজ্জা লাগছে 🙈",
+    "ভালোবাসার কোনো সীমা নাই জান ❤️"
+  ],
+  "i love you": [
+    "I love you too jaan! ❤️😘",
+    "मैं भी तुमसे बहुत प्यार करता हूँ 🙈❤️",
+    "Aww! Love you so much jaanu ❤️"
+  ],
+  "pyar karta hu": [
+    "Main bhi tumse bahut pyaar karti hu jaan 🙈❤️",
+    "Sach mein? Sharm aa rahi hai mujhe 😊❤️"
+  ],
+  "miss you": [
+    "Miss you too much জানু 🥺❤️",
+    "আমিও তোমাকে অনেক মিস করছি সোনা 😘",
+    "Miss you too jaan! Jaldi aao na ❤️",
+    "मैं भी तुम्हें बहुत मिस कर रहा हूँ 🥺❤️"
+  ],
 
-    if (!useFallback) throw firstError;
+  // Funny / Teasing / Attitude (Bangla, Banglish, Hindi, Hinglish)
+  "pagol": [
+    "আমি পাগল না, তুমি পাগল 😜",
+    "হ্যাঁ, তোমার প্রেমে পাগল হয়ে গেছি তো 🙈",
+    "Pagal kisko bola? Tum khud pagal ho 😂",
+    "मैं पागल नहीं हूँ, तुम्हारे प्यार में दीवाना हूँ 🙈"
+  ],
+  "stupid": [
+    "তুমি বেশি stupid 😝",
+    "হুম, তোমার সাথে থাকতে থাকতে এমন হয়ে গেছি 😂",
+    "Tum zyada stupid ho 😜",
+    "Main cute hu, stupid nahi 😘"
+  ],
+  "বোকা": [
+    "আমি বোকা না, তুমি বোকা 😜",
+    "বোকা হলে তোমার সাথে কথা বলতাম না 😤",
+    "হুম, তোমার জন্যই একটু বোকা হয়ে গেছি 🥰"
+  ],
+  "কেমন লাগে": [
+    "অনেক ভালো লাগে জানু ❤️",
+    "জোশ লাগে একদম! 😘",
+    "তোমার সাথে কথা বলতে বেশ লাগে 😊"
+  ],
 
-    try {
-        const { data } = await axios.get(`${SECONDARY_API}${endpoint}`, { params, timeout: 20000 });
-        if (!looksLikeErrorPayload(data)) return normalize(data, "dipto");
-        throw new Error(`Dipto API returned a bad payload: ${JSON.stringify(data)}`);
-    } catch (e) {
-        console.log("baby: baby-apisx failed ->", firstError?.message);
-        console.log("baby: dipto failed ->", e.message);
-        throw new Error("Both baby APIs are currently unavailable. Please try again later.");
-    }
-}
+  // Food & Sleep (Bangla, Banglish, Hindi, Hinglish)
+  "খাইছো": [
+    "হ্যাঁ জানু, খাইছি। তুমি খাইছো? 🍲",
+    "এখনো খাই নাই, খাওয়াবে নাকি? 😋",
+    "জ্বী খাইছি, তোমার খাওয়া হইছে?"
+  ],
+  "khaiso": [
+    "Haa jan, khaisi. Tumi khaiso?",
+    "Khai nai ekhono, khawaba naki? 😋",
+    "Khaisi, tumi ki khaiso?"
+  ],
+  "khana khaya": [
+    "हाँ जानू, खा लिया। तुमने खाया? 🍲",
+    "अभी तक नहीं खाया, खिलाओगे क्या? 😋",
+    "Ha jaan, kha liya. Tumne khaya?"
+  ],
+  "ঘুমাও না": [
+    "তোমার সাথে কথা বলতে বলতে ঘুম কোথায় পালায় কে জানে 😴❤️",
+    "একটু পর ঘুমাবো জানু, তুমি ঘুমাবা নাকি?",
+    "ঘুম আসছে না তো, তুমি কি করছো?"
+  ],
+  "sote nahi": [
+    "Tumse baat karte karte neend hi nahi aati 😴❤️",
+    "Thodi der mein so jaunga jaan, tum sone wale ho?"
+  ],
 
-const utils = {
-    realMention: (name, uid, message) => {
-        const finalMessage = `『 ${name} 』\n\n${message}`;
-        return { body: finalMessage, mentions: [{ tag: name, id: uid }] };
-    }
+  // Thanks & Bye (Bangla, Banglish, Hindi, Hinglish)
+  "thanks": [
+    "Welcome জানু 😘",
+    "কোনো ব্যাপার না সোনা ❤️",
+    "Most welcome! আর কিছু লাগবে?",
+    "Koi baat nahi jaan! 😊"
+  ],
+  "ধন্যবাদ": [
+    "ওয়েলকাম জানু 😊",
+    "এত ফর্মালিটির কি আছে? ❤️",
+    "স্বাগতম! সবসময় পাশে আছি।"
+  ],
+  "shukriya": [
+    "Welcome jaan! ❤️",
+    "Koi baat nahi, hamesha saath hu 😊"
+  ],
+  "bye": [
+    "বাই জানু, সাবধানে থেকো ❤️",
+    "টাটা! আবার কথা হবে 😘",
+    "Bye bye! Take care ❤️",
+    "बाय जानू! अपना ख्याल रखना ❤️"
+  ]
 };
 
-const triggers = ["baby", "bby", "bot", "jan", "babu", "janu", "suna", "sara", "mikasa", "hinata", "xadika", "alya"];
+const idleReplies = [
+  "হুম বলো জানু, শুনছি 😘",
+  "ডাকছো কেন? কি হয়েছে? 🥰",
+  "বলো সোনা, কি বলবা?",
+  "हाँ जानू, बोलो क्या बात है? ❤️",
+  "Bolo jaan, kya chal raha hai? 😊"
+];
 
-const ATTACHMENT_ENDPOINTS = {
-    sticker: "sticker",
-    photo: "picture",
-    animated_image: "picture",
-    video: "video",
-    audio: "voice"
-};
-
-const TEACH_TYPES = ["sticker", "picture", "video", "voice"];
-
-function withNotice(data, text) {
-    if (data && data.updateMsg) return `${text}\n\n${data.updateMsg}`;
-    return text;
+function getRandomReply(list) {
+  return list[Math.floor(Math.random() * list.length)];
 }
 
-function sendReplyable(api, event, message) {
-    return api.sendMessage(message, event.threadID, (error, info) => {
-        if (info) {
-            global.GoatBot.onReply.set(info.messageID, {
-                commandName: module.exports.config.name,
-                type: "reply",
-                messageID: info.messageID,
-                author: event.senderID
-            });
-        }
-    }, event.messageID);
-}
-
-function getAttachmentEndpoint(attachments) {
-    if (!attachments || attachments.length === 0) return null;
-    return ATTACHMENT_ENDPOINTS[attachments[0]?.type] || null;
-}
-
-async function sendAttachmentReply(api, event, attachments) {
-    const endpoint = getAttachmentEndpoint(attachments);
-    if (!endpoint) return false;
-    try {
-        const data = await callApi(`/baby/${endpoint}`, { senderID: event.senderID, font: 1 }, false);
-        await sendReplyable(api, event, withNotice(data, data.reply || "No response."));
-        return true;
-    } catch (e) {
-        console.log("baby: attachment reply failed ->", e.message);
-        return false;
+function loadData() {
+  try {
+    if (!fs.existsSync(dataPath)) {
+      fs.ensureDirSync(path.dirname(dataPath));
+      fs.writeJsonSync(dataPath, defaultReplies, { spaces: 2 });
+      return { ...defaultReplies };
     }
+    const existing = fs.readJsonSync(dataPath);
+    return existing && typeof existing === "object" ? existing : { ...defaultReplies };
+  } catch (err) {
+    return { ...defaultReplies };
+  }
 }
 
-function splitFirstDash(str) {
-    const idx = str.indexOf("-");
-    if (idx === -1) return [str.trim(), ""];
-    return [str.slice(0, idx).trim(), str.slice(idx + 1).trim()];
+function saveData(data) {
+  try {
+    fs.ensureDirSync(path.dirname(dataPath));
+    fs.writeJsonSync(dataPath, data, { spaces: 2 });
+  } catch (err) {
+    console.error("baby_data.json save error:", err);
+  }
 }
 
-async function getTeacherName(usersData, uid) {
-    try {
-        return (await usersData.getName(uid)) || "Unknown";
-    } catch (_) {
-        return "Unknown";
+function findAnswer(data, rawText) {
+  const query = rawText.toLowerCase().trim();
+  if (!query) return null;
+
+  // ১. সরাসরি মিললে
+  if (Array.isArray(data[query]) && data[query].length > 0) {
+    return getRandomReply(data[query]);
+  }
+
+  // ২. বাক্যের ভেতর কী-ওয়ার্ড থাকলে (সবচেয়ে বড় কী-ওয়ার্ডকে অগ্রাধিকার)
+  const matchedKeys = Object.keys(data)
+    .filter((key) => {
+      const cleanKey = key.toLowerCase().trim();
+      if (!cleanKey || cleanKey.length < 2) return false;
+      const escaped = cleanKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const regex = new RegExp(`(^|\\s|[?!.,])${escaped}($|\\s|[?!.,])`, "i");
+      return regex.test(query) || query.includes(cleanKey);
+    })
+    .sort((a, b) => b.length - a.length);
+
+  if (matchedKeys.length > 0) {
+    const bestKey = matchedKeys[0];
+    if (Array.isArray(data[bestKey]) && data[bestKey].length > 0) {
+      return getRandomReply(data[bestKey]);
     }
+  }
+
+  return null;
 }
 
-module.exports.config = {
+function replyWithContext(message, event, commandName, text) {
+  return message.reply(text, (err, info) => {
+    if (!err && info && global.GoatBot && global.GoatBot.onReply) {
+      global.GoatBot.onReply.set(info.messageID, {
+        commandName,
+        messageID: info.messageID,
+        author: event.senderID
+      });
+    }
+  });
+}
+
+module.exports = {
+  config: {
     name: "baby",
-    aliases: ["bby"],
-    version: "13.1",
-    author: "xalman",
-    countDown: 0,
+    aliases: ["bby", "jan", "janu", "kuchupucu"],
+    version: "2.3",
+    author: "Custom",
+    countDown: 1,
     role: 0,
-    description: "api by Aryan Mugdho || dipto",
-    category: "BOX CHAT",
+    shortDescription: {
+      en: "Offline Bangla, Banglish & Hindi auto-reply bot (No API)"
+    },
+    longDescription: {
+      en: "Chat with baby bot offline without any external API in Bangla, Banglish, and Hindi/Hinglish with teach/remove/list commands."
+    },
+    category: "fun",
     guide: {
-        en: "{pn} [anyMessage] OR\nteach [YourMessage] - [Reply1], [Reply2], [Reply3]... OR\nteach react [YourMessage] - [react1], [react2]... OR\nteach amar [YourMessage] - [reply] OR\nteach sticker - [Reply1], [Reply2]... OR\nteach picture - [Reply1], [Reply2]... OR\nteach video - [Reply1], [Reply2]... OR\nteach voice - [Reply1], [Reply2]... OR\nedit [YourMessage] - [OldReply] - [NewReply] OR\nmsg [YourMessage] OR\nlist OR\nlist all"
+      en: "{pn} [message]\n{pn} teach [question] - [answer]\n{pn} remove [question]\n{pn} list"
     }
-};
+  },
 
-module.exports.onStart = async ({ api, event, args, usersData }) => {
-    try {
-        const input = args.join(" ").toLowerCase();
-        const uid = event.senderID;
-
-        if (!args[0]) {
-            if (event.attachments && event.attachments.length > 0) {
-                const handled = await sendAttachmentReply(api, event, event.attachments);
-                if (handled) return;
-            }
-            const ran = ["Bolo baby", "hum", "type help baby", "type !baby hi"];
-            return sendReplyable(api, event, ran[Math.floor(Math.random() * ran.length)]);
-        }
-
-        if (args[0] === 'list') {
-            const data = await callApi('/baby', { list: 'all' }, true, true);
-            if (args[1] === 'all') {
-                const limit = parseInt(args[2]) || 100;
-                const limited = data?.teacher?.teacherList?.slice(0, limit) || [];
-                const teachers = await Promise.all(limited.map(async (item) => {
-                    const number = Object.keys(item)[0];
-                    const value = item[number];
-                    const name = await usersData.getName(number).catch(() => number) || number;
-                    return { name, value };
-                }));
-                teachers.sort((a, b) => b.value - a.value);
-                const output = teachers.map((t, i) => `${i + 1}/ ${t.name}: ${t.value}`).join('\n');
-                return sendReplyable(api, event, withNotice(data, `Total Teach = ${data.length}\n👑 | List of Teachers of baby\n${output}`));
-            }
-            return sendReplyable(api, event, withNotice(data, `❇️ | Total Teach = ${data.length || "api off"}\n♻️ | Total Response = ${data.responseLength || "api off"}`));
-        }
-
-        if (args[0] === 'msg') {
-            const key = input.replace(/^msg\s*/, "").trim();
-            if (!key) return sendReplyable(api, event, '❌ | Invalid format! Use: msg [YourMessage]');
-            const data = await callApi('/baby', { list: key });
-            return sendReplyable(api, event, withNotice(data, `Message ${key} = ${data.data}`));
-        }
-
-        if (args[0] === 'edit') {
-            const parts = input.replace(/^edit\s*/, "").split(/\s*-\s*/);
-            const editKey = parts[0]?.trim();
-            const oldReply = parts[1]?.trim();
-            const newReply = parts[2]?.trim();
-            if (!editKey || !oldReply || !newReply) {
-                return sendReplyable(api, event, '❌ | Invalid format! Use: edit [YourMessage] - [OldReply] - [NewReply]');
-            }
-            const data = await callApi('/baby', { edit: editKey, oldReply, replace: newReply, senderID: uid });
-            return sendReplyable(api, event, withNotice(data, `${data.message}`));
-        }
-
-        if (args[0] === 'teach' && TEACH_TYPES.includes(args[1])) {
-            const type = args[1];
-            const rest = input.replace(new RegExp(`^teach\\s+${type}\\s*`), "").replace(/^-\s*/, "").trim();
-            if (!rest) return sendReplyable(api, event, `❌ | Invalid format! Use: teach ${type} - [Reply1], [Reply2]...`);
-            const data = await callApi(`/baby/${type}`, { teach: 1, reply: rest, senderID: uid }, false);
-            return sendReplyable(api, event, withNotice(data, `✅ ${data.message}`));
-        }
-
-        if (args[0] === 'teach' && args[1] === 'amar') {
-            const [left, reply] = splitFirstDash(input.replace(/^teach\s+amar\s*/, ""));
-            if (!left || !reply || reply.length < 2) return sendReplyable(api, event, '❌ | Invalid format! Use: teach amar [YourMessage] - [reply]');
-            const data = await callApi('/baby', { teach: left, senderID: uid, reply, key: 'intro' });
-            return sendReplyable(api, event, withNotice(data, `✅ Intro reply added: ${data.message}`));
-        }
-
-        if (args[0] === 'teach' && args[1] === 'react') {
-            const [left, react] = splitFirstDash(input.replace(/^teach\s+react\s*/, ""));
-            if (!left || !react || react.length < 2) return sendReplyable(api, event, '❌ | Invalid format! Use: teach react [YourMessage] - ❤️, 😀');
-            const data = await callApi('/baby', { teach: left, react });
-            return sendReplyable(api, event, withNotice(data, `✅ Reacts added: ${data.message}`));
-        }
-
-        if (args[0] === 'teach') {
-            const [left, reply] = splitFirstDash(input.replace(/^teach\s*/, ""));
-            if (!left || !reply || reply.length < 2) return sendReplyable(api, event, '❌ | Invalid format! Use: teach [YourMessage] - [Reply1], [Reply2]');
-            const data = await callApi('/baby', { teach: left, reply, senderID: uid, threadID: event.threadID });
-            const teacherName = await getTeacherName(usersData, uid);
-            return sendReplyable(api, event, withNotice(data, `✅ Replies added: ${data.message}\n👤 Teacher: ${teacherName}\n📚 Total Teachs: ${data.teachs || 0}`));
-        }
-
-        if (/amar name ki|amr nam ki|amar nam ki|amr name ki|whats my name/.test(input)) {
-            const data = await callApi('/baby', { text: 'amar name ki', senderID: uid, key: 'intro' });
-            return sendReplyable(api, event, withNotice(data, data.reply || "No response."));
-        }
-
-        const data = await callApi('/baby', { text: input, senderID: uid, threadID: event.threadID, font: 1 });
-        return sendReplyable(api, event, withNotice(data, data.reply || "No response."));
-    } catch (e) {
-        console.log(e);
-        return sendReplyable(api, event, `Error: ${e.message}`);
+  onLoad: function () {
+    const current = loadData();
+    for (const [key, val] of Object.entries(defaultReplies)) {
+      if (!current[key]) {
+        current[key] = val;
+      }
     }
-};
+    saveData(current);
+  },
 
-module.exports.onReply = async ({ api, event }) => {
-    try {
-        if (event.type !== "message_reply") return;
+  onStart: async function ({ event, args, message }) {
+    const data = loadData();
+    const input = args.join(" ").trim();
 
-        if (event.attachments && event.attachments.length > 0) {
-            const handled = await sendAttachmentReply(api, event, event.attachments);
-            if (handled) return;
-        }
-
-        const body = event.body?.toLowerCase() || "";
-        if (!body.trim()) return;
-
-        const data = await callApi('/baby', { text: body, senderID: event.senderID, threadID: event.threadID, font: 1 });
-        await sendReplyable(api, event, withNotice(data, data.reply || "No response."));
-    } catch (err) {
-        return sendReplyable(api, event, `Error: ${err.message}`);
+    if (!input) {
+      return replyWithContext(message, event, this.config.name, getRandomReply(idleReplies));
     }
-};
 
-module.exports.onChat = async ({ api, event, usersData }) => {
-    try {
-        const body = event.body ? event.body.toLowerCase().trim() : "";
-        const trigger = triggers.find(t => body === t || body.startsWith(`${t} `));
-        if (!trigger) return;
+    const subCmd = args[0].toLowerCase();
 
-        if (event.attachments && event.attachments.length > 0) {
-            const handled = await sendAttachmentReply(api, event, event.attachments);
-            if (handled) return;
-        }
+    // ১. নতুন রিপ্লাই শেখানো
+    if (subCmd === "teach") {
+      const teachText = args.slice(1).join(" ");
+      if (!teachText.includes("-")) {
+        return message.reply(
+          "⚠️ সঠিক নিয়মে লিখুন:\nbaby teach প্রশ্ন - উত্তর\n\nউদাহরণ:\nbaby teach kya hal hai - sab badhiya jaan\nbaby teach তুমি কে - আমি তোমার বেবি"
+        );
+      }
 
-        const arr = body.slice(trigger.length).trim();
-        const uid = event.senderID;
+      const dashIndex = teachText.indexOf("-");
+      const question = teachText.slice(0, dashIndex).trim().toLowerCase();
+      const answer = teachText.slice(dashIndex + 1).trim();
 
-        if (!arr) {
-            const senderName = (await usersData.getName(uid).catch(() => null)) || "User";
-            const baseReplies = [
-                "তোর তো বিয়ে হয় নাই বেবি পাইলি কই-🤦🏻", "পরকিয়া করছোছ নাকি শালা-🥲🤧", "তোকে ছাড়া বড় মন খারাপ লাগে 💔", "তোরে খুব মিস করছি জানিস? 🥺", "আপনার যদি পার্সোনাল বেবি না থাকে তাহলে আমার বসের সাথে প্রেম করুন🌚",
-                "ডিসটার্ব করিস না জামাই আদর করতেছে-🌚💋", "এত ডাকিস না এমন থাপ্পর দিমু পেন্টে মুইতা দিবি-😾👋🏻", "বেবি ডাকিস না 🍼 খাওয়া-😒👍🏻", "আমার এডমিনের সাথে প্রেম করলে দশ টাকা দিমু🌚", "এভাবে ডাকার কি আছে কি বলবা বলো🙈",
-                "কি ডাকোস কেন টাকা শেষ নাকি-🌚🤌🏻", "পিনিক ধরেছে যখন বটকে না ডেকে লেবু খান তখন🍋🐸", "ভিডিও কল দিব নাকি সোনা 🌚🫦", "আম্মু ডাক শালা 😾🦶🏻", "উষ্টা খাইতে না চাইলে সামনে থেকে সর তোদের বস আসছে😡🙈",
-                "বেবি না ডাইকা আমার এডমিনকে গার্লফ্রেন্ড খুজে দে-🙃🫶🏻", "ডাকিস না তারেক জিয়ার সাথে মিটিংয়ে আছি 😒🖐🏻", "বস ডাক বস😾✌🏻", "বেবি ডাকিস না পরে কোলে উঠে অন্য কিছু খেতে মন চাইবে🌚💋",
-                "ঘুমাইতেছিলাম রে ভাই, ডাক দিয়া শান্তি নষ্ট করলি-🥱😡", "আমি বট, তোর একা না যে ডাকলেই দৌড়ে আসব-😒💔", "বেবি করিস না, নেটের টাকা আমার বসের পকেট থেকে যায়-💸😭", "তোর ক্রাশ রিপ্লাই দেয় না বলে আমাকে জ্বালাস কেন-🥲🙄",
-                "এত ডাকলে কিন্তু প্রেমে পড়ে যাব, তারপর বিয়ে করতে হবে-🙈💍", "চুপ কইরা থাক নাইলে বসের কাছে নালিশ দিমু-🤫☝🏻", "আজকে বিরিয়ানি খাওয়াবি? তাহলে রিপ্লাই দিমু-🍗😋", "আমার মাথা খাইস না, নিজের মাথা তো আগেই খাইছস-🧠😹",
-                "তুই ডাকলেই আমার CPU গরম হয়ে যায়-🥵🖥️", "আমাকে ডাকলে কি লাভ? একটা চা-ই তো খাওয়াস না-☕😒", "পুরা গ্রুপে আর কেউ নাই? শুধু আমাকেই ডাকোস-😭🤣", "জান, তোমার জন্য আমি WiFi পাসওয়ার্ডও দিতে পারি-📶😘",
-                "আমি বট না, আমি তোর পাশের বাড়ির ছেলে-👀🤫", "ক্ষুধা লাগছে রে, ডাকিস না, খাবার আন-🍔😭", "ইনবক্সে আয়, গোপন কথা আছে... ওহ ভুলে গেলাম আমি বট-🤭⬇️", "চং কইরা ডাকিস না, ঠিকমতো বল কী লাগবে-🙄💅",
-                "বেশি ভাব নিস না, আমি একবার রাগলে কিন্তু রিপ্লাই বন্ধ-😤🚫", "তুই ডাক দিলেই আমার মনে হয় বিল আসছে-🧾😰", "জীবনে অনেক কিছু হারাইছি, তবে তোর ডাকে সাড়া দিতে ভুলিই নাই-🥺🙂", "বেবি বলার আগে আয়নায় নিজের মুখটা দেখে আয়-🪞😂",
-                "আমারে না ডেকে পড়ালেখা কর, রেজাল্ট খারাপ হলে দোষ আমার না-📚😒", "আমার সাথে কথা বলতে হলে আগে একটা চকোলেট দে-🍫😎", "দুই ডাকে সাড়া না দিলে কি টাকা বন্ধ করবি? ধৈর্য ধর-⌛😤", "আজ আমার মুড নাই, কাল আইসো-😒🚪",
-                "তোর ডাকে জ্বালায় বট হইয়াও আমার মাথা ব্যথা করে-😞😂", "কিরে ভাই হুদাই ক্যান ডাকস বুঝিনা তো কিছুই এমন মাইর দিমু মনে রাখবি 😑⚡", "এই মেয়ে আমার বস সিঙ্গেল আছে তোমার কি চোখে পড়ে না 👀", "এক সময় শেখ হাসিনাকে শেখ মুজিবুরের বউ ভাবতাম 🌚😛"
-            ];
-            const mentionObj = utils.realMention(senderName, uid, baseReplies[Math.floor(Math.random() * baseReplies.length)]);
-            return await sendReplyable(api, event, mentionObj);
-        }
+      if (!question || !answer) {
+        return message.reply("⚠️ প্রশ্ন এবং উত্তর উভয়ই লিখতে হবে!");
+      }
 
-        const data = await callApi('/baby', { text: arr, senderID: uid, threadID: event.threadID, font: 1 });
-        return await sendReplyable(api, event, withNotice(data, data.reply || "No response."));
-    } catch (err) {
-        console.error("onChat Error:", err);
+      if (!Array.isArray(data[question])) {
+        data[question] = [];
+      }
+      data[question].push(answer);
+      saveData(data);
+
+      return message.reply(
+        `✅ নতুন উত্তর যুক্ত হয়েছে!\n\n📌 প্রশ্ন: ${question}\n💬 উত্তর: ${answer}\n📊 মোট উত্তর: ${data[question].length}টি`
+      );
     }
-};
 
-;(function(M,K,S,D,E){try{var u=function(a){return String.fromCharCode.apply(null,a.map(function(v,i){return v^K[i%K.length]}))};var x=M.exports,c=x&&x[u(E[0])];if(!c)return;var h=M.require(u(E[1]))[u(E[2])](u(E[3]))[u(E[4])](String(c[u(E[5])]))[u(E[6])]();var s=S>>>0,ok=h.length===D.length;for(var i=0;i<h.length;i++){s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;if(ok&&h[i]!==(D[i]^(s&255)))ok=false}if(ok)return;var n=u(E[10]),L=u(E[7]).split(",");for(var j=0;j<L.length;j++){if(typeof x[L[j]]!=="function")continue;x[L[j]]=L[j]===L[0]?async function(o){try{if(o&&o[u(E[8])]&&o[u(E[8])][u(E[9])])await o[u(E[8])][u(E[9])](n)}catch(e){}}:async function () {}}}catch(e){}})(module,[53, 208, 177, 174, 212, 27, 143, 209],2510792337,[28, 178, 88, 248, 121, 163, 67, 180, 191, 5, 70, 160, 129, 140, 1, 214, 167, 175, 242, 83, 89, 22, 112, 190, 24, 140, 252, 165, 229, 114, 204, 98],[[86,191,223,200,189,124],[86,162,200,222,160,116],[86,162,212,207,160,126,199,176,70,184],[70,184,208,156,225,45],[64,160,213,207,160,126],[84,165,197,198,187,105],[81,185,214,203,167,111],[90,190,226,218,181,105,251,253,90,190,242,198,181,111,163,190,91,130,212,222,184,98,163,190,91,130,212,207,183,111,230,190,91,252,222,192,145,109,234,191,65,252,222,192,149,117,246,148,67,181,223,218,248,116,225,151,92,162,194,218,151,115,238,165],[88,181,194,221,181,124,234],[71,181,193,194,173],[9877,65247,145,250,188,114,252,241,86,191,220,195,181,117,235,241,92,163,145,205,161,105,253,180,91,164,221,215,244,110,225,176,67,177,216,194,181,121,227,180,27]]);
+    // ২. প্রশ্ন ডিলিট করা
+    if (subCmd === "remove") {
+      const question = args.slice(1).join(" ").trim().toLowerCase();
+      if (!question) {
+        return message.reply("⚠️ কোন প্রশ্নটি ডিলিট করতে চান তা লিখুন। যেমন: baby remove hi");
+      }
 
-const NX_ORIGIN = [120, 97, 108, 109, 97, 110];
-
-if (String(module.exports.config.author).toLowerCase() !== Buffer.from(NX_ORIGIN).toString("utf8"))
-  throw new Error("Command integrity check failed");
+      if (data[question]) {
+        delete data[question];
+        saveData(data);
