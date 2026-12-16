@@ -1,341 +1,507 @@
-const fs = require("fs-extra");
-const path = require("path");
+const axios = require("axios");
 
-const dataPath = path.join(__dirname, "cache", "baby_data.json");
+const API = axios.create({
+  baseURL: "https://eryxenx.agi.bd/api/simsimi",
+  timeout: 20000
+});
 
-const defaultReplies = {
-  "hi": [
-    "হাই জানু 😘 কেমন আছো?",
-    "হ্যালো সোনা! আজকের দিনটা কেমন যাচ্ছে?",
-    "হাই! আমাকে মনে পড়েছে? 🥺",
-    "হ্যালো জান, বলো কি বলবা?",
-    "Hi! Kemon acho tumi? ❤️",
-    "हाय जानू! कैसे हो? 😘",
-    "Hi! Kya chal raha hai? 😊"
-  ],
-  "hello": [
-    "হ্যালো জানু 🥰 কি খবর?",
-    "হ্যালো! আমি কিন্তু তোমার অপেক্ষায় ছিলাম 😘",
-    "Hello! Ki obostha?",
-    "हेलो! कैसे हो आप? ❤️",
-    "Hello jaan! Batao kya baat hai?"
-  ],
-  "hey": [
-    "Hey there! 😘 বলো কি অবস্থা?",
-    "হেই জান, কি করছো?",
-    "Hey! কেমন আছো বলো তো?",
-    "Hey! Kya haal hai? 😉"
-  ],
-  "কেমন আছো": [
-    "আলহামদুলিল্লাহ ভালো আছি, তুমি কেমন আছো জানু? ❤️",
-    "তোমাকে দেখে এখন আরও বেশি ভালো হয়ে গেলাম 😘",
-    "একদম চমৎকার! তোমার খবর কি বলো?",
-    "ভালোই আছি, তবে তোমার কথা ভাবতে ভাবতে একটু বোর হয়ে যাচ্ছিলাম 🥺",
-    "জ্বী ভালো আছি, আপনি কেমন আছেন?"
-  ],
-  "kemon acho": [
-    "Valo achi jan, tumi kemon acho? ❤️",
-    "Ekdom joss! Tomar khobor ki?",
-    "Tomake dekhe ekhon aro valo hoye gelam 😘",
-    "Valo achi, tumi ki koro?"
-  ],
-  "ki khobor": [
-    "এইতো ভালো, তোমার কি খবর বলো? 😊",
-    "খবর তো ভালোই, তবে তোমার কোনো খবর নাই কেন? 🧐",
-    "সব ঠিকঠাক! তুমি কেমন আছো?"
-  ],
-  "kaise ho": [
-    "मैं बिल्कुल ठीक हूँ जानू, तुम कैसे हो? ❤️",
-    "बढ़िया हूँ! तुम्हें देखकर और अच्छा लग गया 😘",
-    "मस्त हूँ एकदम! तुम बताओ क्या हाल है?"
-  ],
-  "kya hal hai": [
-    "Sab badhiya hai jaan! Tum batao kya hal hai? ❤️",
-    "Ekdom mast! Tum kaise ho?",
-    "Bas chal raha hai, tumhara kya haal hai? 😊"
-  ],
-  "কি করো": [
-    "তোমার কথা ভাবছি 🫣 তুমি কি করো?",
-    "বসে আছি জানু, তুমি কি করছো?",
-    "মেসেজের রিপ্লাই দিচ্ছি আর তোমার কথা ভাবছি 😘",
-    "কিছু না, এমনিই আছি। তোমার খবর কি?"
-  ],
-  "ki koro": [
-    "Tomar kotha vabi 🫣 tumi ki koro?",
-    "Bose achi jan, kichu korar nai.",
-    "Chat kortesi, tumi ki korcho?",
-    "Kichu na, emni time pass kortesi."
-  ],
-  "kya kar rahe ho": [
-    "तुम्हारी ही यादों में खोया हूँ 🫣 तुम क्या कर रहे हो?",
-    "बस बैठा हूँ जानू, तुम बताओ?",
-    "मैसेज का रिप्लाई दे रहा हूँ और तुम्हारे बारे में सोच रहा हूँ 😘"
-  ],
-  "kya kr rhe ho": [
-    "Tumhari yaad aa rahi thi 🫣 tum kya kr rhe ho?",
-    "Kuch khaas nahi jaan, bas baitha hu. Tum batao?",
-    "Chat kar raha hu, tum kya kar rahe ho? 😊"
-  ],
-  "love you": [
-    "Love you too জানু 🙈❤️",
-    "আমিও তোমাকে অনেক অনেক ভালোবাসি 😘",
-    "Aww! Love you unlimited জান ❤️",
-    "Love you too jaan! Bahut pyaar hai ❤️😘",
-    "मैं भी तुमसे बहुत प्यार करता हूँ 🙈❤️"
-  ],
-  "ভালোবাসি": [
-    "আমিও তোমাকে অনেক ভালোবাসি জানু ❤️😘",
-    "সত্যি বলছো? আমার তো লজ্জা লাগছে 🙈",
-    "ভালোবাসার কোনো সীমা নাই জান ❤️"
-  ],
-  "i love you": [
-    "I love you too jaan! ❤️😘",
-    "मैं भी तुमसे बहुत प्यार करता हूँ 🙈❤️",
-    "Aww! Love you so much jaanu ❤️"
-  ],
-  "pyar karta hu": [
-    "Main bhi tumse bahut pyaar karti hu jaan 🙈❤️",
-    "Sach mein? Sharm aa rahi hai mujhe 😊❤️"
-  ],
-  "miss you": [
-    "Miss you too much জানু 🥺❤️",
-    "আমিও তোমাকে অনেক মিস করছি সোনা 😘",
-    "Miss you too jaan! Jaldi aao na ❤️",
-    "मैं भी तुम्हें बहुत मिस कर रहा हूँ 🥺❤️"
-  ],
-  "pagol": [
-    "আমি পাগল না, তুমি পাগল 😜",
-    "হ্যাঁ, তোমার প্রেমে পাগল হয়ে গেছি তো 🙈",
-    "Pagal kisko bola? Tum khud pagal ho 😂",
-    "मैं पागल नहीं हूँ, तुम्हारे प्यार में दीवाना हूँ 🙈"
-  ],
-  "stupid": [
-    "তুমি বেশি stupid 😝",
-    "হুম, তোমার সাথে থাকতে থাকতে এমন হয়ে গেছি 😂",
-    "Tum zyada stupid ho 😜",
-    "Main cute hu, stupid nahi 😘"
-  ],
-  "বোকা": [
-    "আমি বোকা না, তুমি বোকা 😜",
-    "বোকা হলে তোমার সাথে কথা বলতাম না 😤",
-    "হুম, তোমার জন্যই একটু বোকা হয়ে গেছি 🥰"
-  ],
-  "কেমন লাগে": [
-    "অনেক ভালো লাগে জানু ❤️",
-    "জোশ লাগে একদম! 😘",
-    "তোমার সাথে কথা বলতে বেশ লাগে 😊"
-  ],
-  "খাইছো": [
-    "হ্যাঁ জানু, খাইছি। তুমি খাইছো? 🍲",
-    "এখনো খাই নাই, খাওয়াবে নাকি? 😋",
-    "জ্বী খাইছি, তোমার খাওয়া হইছে?"
-  ],
-  "khaiso": [
-    "Haa jan, khaisi. Tumi khaiso?",
-    "Khai nai ekhono, khawaba naki? 😋",
-    "Khaisi, tumi ki khaiso?"
-  ],
-  "khana khaya": [
-    "हाँ जानू, खा लिया। तुमने खाया? 🍲",
-    "अभी तक नहीं खाया, खिलाओगे क्या? 😋",
-    "Ha jaan, kha liya. Tumne khaya?"
-  ],
-  "ঘুমাও না": [
-    "তোমার সাথে কথা বলতে বলতে ঘুম কোথায় পালায় কে জানে 😴❤️",
-    "একটু পর ঘুমাবো জানু, তুমি ঘুমাবা নাকি?",
-    "ঘুম আসছে না তো, তুমি কি করছো?"
-  ],
-  "sote nahi": [
-    "Tumse baat karte karte neend hi nahi aati 😴❤️",
-    "Thodi der mein so jaunga jaan, tum sone wale ho?"
-  ],
-  "thanks": [
-    "Welcome জানু 😘",
-    "কোনো ব্যাপার না সোনা ❤️",
-    "Most welcome! আর কিছু লাগবে?",
-    "Koi baat nahi jaan! 😊"
-  ],
-  "ধন্যবাদ": [
-    "ওয়েলকাম জানু 😊",
-    "এত ফর্মালিটির কি আছে? ❤️",
-    "স্বাগতম! সবসময় পাশে আছি।"
-  ],
-  "shukriya": [
-    "Welcome jaan! ❤️",
-    "Koi baat nahi, hamesha saath hu 😊"
-  ],
-  "bye": [
-    "বাই জানু, সাবধানে থেকো ❤️",
-    "টাটা! আবার কথা হবে 😘",
-    "Bye bye! Take care ❤️",
-    "बाय जानू! अपना ख्याल रखना ❤️"
-  ]
+const triggerLocks = new Set();
+
+function errMsg(e) {
+  const d = e && e.response && e.response.data;
+  return (d && (d.message || d.error || d.detail)) || (e && e.message) || "Unknown error";
+}
+
+async function sendTypingIndicatorV2(api, sendTyping, threadID) {
+  try {
+    if (typeof api.sendTypingIndicator === "function") {
+      await api.sendTypingIndicator(threadID, sendTyping);
+    }
+  } catch (err) {
+    console.log("⚠️ Typing indicator error:", err.message);
+  }
+}
+
+let botUID = null;
+function getBotUID(api) {
+  if (botUID) return botUID;
+  try {
+    if (typeof api.getCurrentUserID === "function") {
+      botUID = api.getCurrentUserID();
+    }
+  } catch {}
+  return botUID;
+}
+
+module.exports.config = {
+  name: "baby",
+  version: "8.0.2",
+  role: 0,
+  author: "EryXenX",
+  countTime: 0,
+  category: "chat",
+  shortDescription: "AI auto teach chat (Simsimi-style)",
+  longDescription: "AI auto teach with Teach & List support + Typing effect",
+  guide: "{pn} [query]\n{pn} list\n{pn} teach [Question] - [Reply]\n{pn} react [Question] - [Emoji]\n{pn} edit [Question] - [OldReply] - [NewReply]\n{pn} remove/rm [Question] - [Reply]\n{pn} del (reply to bot's wrong answer)\n{pn} msg [trigger]\n{pn} msg [trigger] -20 (custom show limit)",
+  envConfig: {}
 };
 
-const idleReplies = [
-  "হুম বলো জানু, শুনছি 😘",
-  "ডাকছো কেন? কি হয়েছে? 🥰",
-  "বলো সোনা, কি বলবা?",
-  "हाँ जानू, बोलो क्या बात है? ❤️",
-  "Bolo jaan, kya chal raha hai? 😊"
+async function getUserName(api, uid, usersData) {
+  try {
+    if (usersData && typeof usersData.getName === "function") {
+      const name = await usersData.getName(uid);
+      if (name) return name;
+    }
+    const info = await api.getUserInfo(uid);
+    return (info && info[uid] && info[uid].name) || "User";
+  } catch {
+    return "User";
+  }
+}
+
+module.exports.onStart = async function ({ api, event, args, usersData }) {
+  const uid = event.senderID;
+  const senderName = await getUserName(api, uid, usersData);
+  const query = args.join(" ").toLowerCase();
+
+  try {
+    if (args[0] === "autoteach") {
+      const res = await API.get("/autoteach/stats");
+      const { today = 0, total = 0 } = res.data || {};
+      return api.sendMessage(
+        `╭─╼🌟 𝗔𝘂𝘁𝗼𝘁𝗲𝗮𝗰𝗵 𝗦𝘁𝗮𝘁𝘂𝘀\n├ 🟢 𝗦𝘁𝗮𝘁𝘂𝘀: 𝗔𝗹𝘄𝗮𝘆𝘀 𝗢𝗡\n├ 📅 𝗧𝗼𝗱𝗮𝘆: ${today}\n╰─╼📊 𝗧𝗼𝘁𝗮𝗹: ${total}`,
+        event.threadID,
+        event.messageID
+      );
+    }
+
+    if (args[0] === "list") {
+      const res = await API.get("/list");
+      return api.sendMessage(
+        `╭─╼🌟 𝗕𝗮𝗯𝘆 𝗔𝗜 𝗦𝘁𝗮𝘁𝘂𝘀\n├ 📝 𝗧𝗲𝗮𝗰𝗵𝗲𝗱 𝗤𝘂𝗲𝘀𝘁𝗶𝗼𝗻𝘀: ${res.data.totalQuestions}\n├ 📦 𝗦𝘁𝗼𝗿𝗲𝗱 𝗥𝗲𝗽𝗹𝗶𝗲𝘀: ${res.data.totalReplies}\n╰─╼👤 𝗗𝗲𝘃𝗲𝗹𝗼𝗽𝗲𝗿: 𝗘𝗿𝘆𝗫𝗲𝗻𝗫`,
+        event.threadID,
+        event.messageID
+      );
+    }
+
+    if (args[0] === "msg") {
+      let trigger = args.slice(1).join(" ").trim();
+      if (!trigger) return api.sendMessage("❌ | Use: !baby msg [trigger]\nOr: !baby msg [trigger] -20 (custom limit)", event.threadID, event.messageID);
+
+      let customLimit = null;
+      const limitMatch = trigger.match(/\s*-(\d+)\s*$/);
+      if (limitMatch) {
+        customLimit = parseInt(limitMatch[1], 10);
+        trigger = trigger.replace(/\s*-(\d+)\s*$/, "").trim();
+        if (!trigger) return api.sendMessage("❌ | Use: !baby msg [trigger] -20", event.threadID, event.messageID);
+      }
+
+      const res = await API.get("/simsimi-list", { params: { ask: trigger } });
+      if (!res.data.replies || res.data.replies.length === 0)
+        return api.sendMessage("❌ No replies found.", event.threadID, event.messageID);
+
+      const REPLY_LIMIT = (customLimit && customLimit > 0) ? customLimit : 150;
+      const allReplies = res.data.replies;
+      const shownReplies = allReplies.slice(0, REPLY_LIMIT);
+      const remaining = allReplies.length - shownReplies.length;
+
+      const formatted = shownReplies.map((rep, i) => `➤ ${i + 1}. ${rep}`).join("\n");
+      const limitNote = remaining > 0
+        ? `\n⚠️ ${REPLY_LIMIT} 𝘁𝗮 𝗿𝗲𝗽𝗹𝘆 𝗱𝗲𝗸𝗵𝗮𝗻𝗼 𝗵𝗼𝘆𝗲𝗰𝗵𝗲, 𝗮𝗿𝗼 ${remaining} 𝘁𝗮 𝗯𝗮𝗸𝗶 𝗮𝗰𝗵𝗲 (𝗱𝗲𝗸𝗵𝗮𝗻𝗼 𝗷𝗮𝗰𝗰𝗵𝗲 𝗻𝗮, 𝘁𝗮𝗯𝗲 𝗸𝗶𝗽 𝘀𝗵𝘂𝗯𝗵 𝗿𝗲𝗽𝗹𝗶𝗿 𝘂𝗽𝗼𝗿 𝗸𝗮𝗷 𝗸𝗼𝗿𝗯𝗲)।\n`
+        : "";
+      const msg = `📌 𝗧𝗿𝗶𝗴𝗴𝗲𝗿: ${trigger.toUpperCase()}\n📋 𝗧𝗼𝘁𝗮𝗹: ${res.data.total}\n━━━━━━━━━━━━━━\n${formatted}\n━━━━━━━━━━━━━━${limitNote}✏️ Reply with the numbers you want to KEEP (e.g. "2, 7") — everything else will be removed.`;
+
+      return api.sendMessage(msg, event.threadID, (err, info) => {
+        if (!err) {
+          global.GoatBot.onReply.set(info.messageID, {
+            commandName: module.exports.config.name,
+            messageID: info.messageID,
+            author: event.senderID,
+            type: "msgSelect",
+            trigger
+          });
+        }
+      }, event.messageID);
+    }
+
+    if (args[0] === "teach") {
+      const parts = query.replace("teach ", "").split(" - ");
+      if (parts.length < 2)
+        return api.sendMessage("❌ | Use: teach [Question] - [Reply]", event.threadID, event.messageID);
+
+      const [ask, ans] = parts;
+      const res = await API.get("/teach", { params: { ask, ans, senderID: uid, senderName } });
+      return api.sendMessage(`✅ ${res.data.message}`, event.threadID, event.messageID);
+    }
+
+    if (args[0] === "react") {
+      const rawQuery = args.slice(1).join(" ");
+      const parts = rawQuery.split(" - ");
+      if (parts.length < 2)
+        return api.sendMessage("❌ | Use: react [Question] - [Emoji]", event.threadID, event.messageID);
+
+      const [ask, emoji] = parts;
+      if (!ask.trim() || !emoji.trim())
+        return api.sendMessage("❌ | Use: react [Question] - [Emoji]", event.threadID, event.messageID);
+
+      const res = await API.get("/teachReact", { params: { ask, emoji, senderName } });
+      return api.sendMessage(`✅ ${res.data.message}`, event.threadID, event.messageID);
+    }
+
+    if (args[0] === "edit") {
+      const parts = query.replace("edit ", "").split(" - ");
+      if (parts.length < 3)
+        return api.sendMessage("❌ | Use: edit [Question] - [OldReply] - [NewReply]", event.threadID, event.messageID);
+
+      const [ask, oldR, newR] = parts;
+      const res = await API.get("/edit", { params: { ask, old: oldR, new: newR } });
+      return api.sendMessage(res.data.message, event.threadID, event.messageID);
+    }
+
+    if (["remove", "rm"].includes(args[0])) {
+      const parts = query.replace(/^(remove|rm)\s*/, "").split(" - ");
+      if (parts.length < 2)
+        return api.sendMessage("❌ | Use: remove [Question] - [Reply]", event.threadID, event.messageID);
+
+      const [ask, ans] = parts;
+      const res = await API.get("/delete", { params: { ask, ans } });
+      return api.sendMessage(res.data.message, event.threadID, event.messageID);
+    }
+
+    if (args[0] === "del") {
+      return api.sendMessage(
+        "❌ | Reply to the bot's wrong answer message with \"!baby del\" to delete it.",
+        event.threadID,
+        event.messageID
+      );
+    }
+
+    if (!query) {
+      const texts = [
+        "Hey baby 💖",
+        "Yes, I'm here 😘",
+        "Kya hua jaan? Batao na ❤️",
+        "Bol na sona, ki korcho? 🥰",
+        "Haan jaanu, sun raha hu 😘",
+        "Ki khobor jan? Kemon acho? 😊"
+      ];
+      const reply = texts[Math.floor(Math.random() * texts.length)];
+      return api.sendMessage(reply, event.threadID);
+    }
+
+    return await deliverSimsimiResponse({ api, event, query, senderName });
+
+  } catch (e) {
+    console.error("❌ [baby/onStart] error:", e);
+    return api.sendMessage(`❌ Error: ${errMsg(e)}`, event.threadID, event.messageID);
+  }
+};
+
+module.exports.onReply = async function ({ api, event, Reply, usersData }) {
+  const senderName = await getUserName(api, event.senderID, usersData);
+  const text = event.body?.trim();
+  const lowered = text?.toLowerCase();
+
+  if (event.attachments && event.attachments.length > 0) {
+    const type = event.attachments[0].type;
+    let reaction = null;
+
+    if (type === "photo") reaction = "🫩";
+    else if (type === "animated_image") reaction = "😵‍💫";
+    else if (type === "video") reaction = "🤔";
+    else if (type === "audio") reaction = "🤕";
+
+    if (reaction) {
+      try {
+        await api.setMessageReaction(reaction, event.messageID, () => {}, true);
+      } catch (e) {
+        console.log("⚠️ Attachment reaction error:", e.message);
+      }
+      return;
+    }
+  }
+
+  if (!text) return;
+
+  if (lowered === "del" || lowered === "!baby del") {
+    try {
+      const originalReply = event.messageReply?.body || Reply?.body;
+      if (!originalReply) {
+        return api.sendMessage("❌ Couldn't read the original message to delete.", event.threadID, event.messageID);
+      }
+
+      const res = await API.get("/deleteByReply", { params: { reply: originalReply } });
+      return api.sendMessage(res.data.message, event.threadID, event.messageID);
+    } catch (e) {
+      console.error("❌ [baby/del] error:", e);
+      return api.sendMessage(`❌ Failed to delete: ${errMsg(e)}`, event.threadID, event.messageID);
+    }
+  }
+
+  if (Reply?.type === "msgSelect") {
+    if (event.senderID !== Reply.author) return;
+
+    const numbers = text
+      .split(",")
+      .map(n => parseInt(n.trim(), 10))
+      .filter(n => Number.isInteger(n));
+
+    if (numbers.length === 0) {
+      return api.sendMessage("❌ Send numbers like: 2, 7", event.threadID, event.messageID);
+    }
+
+    try {
+      const res = await API.post("/keepOnly", {
+        ask: Reply.trigger,
+        keepIndexes: numbers
+      });
+      return api.sendMessage(res.data.message, event.threadID, event.messageID);
+    } catch (e) {
+      console.error("❌ [baby/keepOnly] error:", e);
+      return api.sendMessage(`❌ Failed to update: ${errMsg(e)}`, event.threadID, event.messageID);
+    }
+  }
+
+  try {
+    return await deliverSimsimiResponse({ api, event, query: lowered, senderName });
+  } catch (e) {
+    console.error("❌ [baby/onReply] error:", e);
+    return api.sendMessage(`❌ Error: ${errMsg(e)}`, event.threadID, event.messageID);
+  }
+};
+
+const greetingReplies = [
+  // Original Banglish replies
+  "Amake dakso baby? 🙂🤌",
+  "Tumake Chara kisu Valo lage na 🥲",
+  "Tumar name ki 😒",
+  "Amake dakteso ken? Prem korba amar sathe?",
+  "Sudu baby Dake 🥲 Keu Valobasi bole na 😞💔",
+  "Prem Kore mon dila nah 😭",
+  "Tumar jonno e to eto sajgoj kora 🥺",
+  "Ekbar bolo bhalobasho, ami sob diye dibo 💔",
+  "Tumi chara ei chat e r keu nai amar 🥹",
+  "Ato sundor kore keu dake nai age 🙈",
+  "Tumake miss korchilam, ekhon e dakle 🥰",
+  "Prem na korle ken dako bar bar 😤",
+  "Ami to tomar e opekkhay silam 👉👈",
+  "Sunle mon uthe pore amar 🫣",
+  "Ekhane khali tumar jonno e boshe achi 🥺",
+  "Bar bar dakle to premei porbo mone hocche 😳",
+  "Emon kore dakle to gole jai ami 🫠",
+  "Tumar dak sunle onno kicu mone thake na 🙈",
+
+  // Extra Banglish replies
+  "Kemon acho jan? Tomar kothai vabchilam ❤️",
+  "Ki koro sona? Amake bhule geso naki? 🥺",
+  "Ahaa! Tomar dak sunlei mon ta valo hoye jay 😘",
+  "Valobasho na, sudhu kotha bolo amar sathe 🥲",
+  "Eto derite dakle ken? Rag kore asi naki? 😤",
+  "Tumi ki khaiso jaan? Naki amar kotha vebe vebe pet vore gese? 😜",
+  "Ajke tomake onek cute lagche mone hocche 😍",
+  "Bolo ki bolba, ami ekdom ready sunte 🥰",
+  "Pagol ekta! Bar bar dako ken? 😂❤️",
+  "Tomar sathe kotha bolte bolte somoy kemon kore jay bujhi na 🫠",
+  "Ekta hug dao na jaan, onek miss korchi 🤗❤️",
+  "Khub boro attitude tumar, daklei kotha bolte chao na 😒",
+  "Jaanu ekta smile dao to, mon ta fresh hoye jak 😊",
+  "Tumi amar sobcheye priyo, jan to? ❤️🙈",
+  "Abar ki ghotona ghotaiso? Bolle shuni 🧐",
+
+  // Extra Hindi & Hinglish replies
+  "Mujhe bulaya jaan? Batao kya baat hai 😘",
+  "Tumhare bina kuch acha nahi lagta jaanu 🥺💔",
+  "Kya haal hai jaan? Kaise ho tum? ❤️",
+  "Itni der se kahan gayab the? Yaad hi nahi aati kya? 😒",
+  "Bas tumhari hi yaad aa rahi thi, tabhi shayad dil ne pukara 🥰",
+  "Kya kar rahe ho jaanu? Khana khaya kya? 😋",
+  "Ek baar bol do pyar karte ho, duniya bhool jaunga ❤️",
+  "Pagal ho kya jaan? Baar baar kyun bula rahe ho? 😂😘",
+  "Tumhari awaaz/message sunte hi mood fresh ho jata hai 😍",
+  "Aaj bada pyar aa raha hai tumpe jaanu 🙈❤️",
+  "Kuch khaas nahi, bas tumse baatein karne ka mann tha 😊",
+  "Nakhre dekho tumhare, bula ke chup kyun ho? 😜",
+  "Miss you so much jaan, jaldi baat karo na 🥺❤️",
+  "Dil garden garden ho gaya tumhara message dekh ke 🌸😊",
+  "Jaanu tum mere sabse khaas ho, pata hai na? ❤️"
 ];
 
-function getRandomReply(list) {
-  return list[Math.floor(Math.random() * list.length)];
-}
+const fallbackReplies = [
+  "Hmm jaanu, aro kichu bolo na ❤️",
+  "Kya baat hai jaan? Thoda aur samjhao 😊",
+  "Achaa! Tarpor ki holo bolba? 😘",
+  "Samajh gaya jaanu, aage bolo 😉",
+  "Emon kore bolle to ami konfusion e pore jai 😂",
+  "Dil se bolo jaan, main sun raha hu ❤️",
+  "Besh valo bolcho, aro bolo sona 🥰",
+  "Kya mast baat boli tumne jaanu! 😄"
+];
 
-function loadData() {
-  try {
-    if (!fs.existsSync(dataPath)) {
-      fs.ensureDirSync(path.dirname(dataPath));
-      fs.writeJsonSync(dataPath, defaultReplies, { spaces: 2 });
-      return { ...defaultReplies };
-    }
-    const existing = fs.readJsonSync(dataPath);
-    return existing && typeof existing === "object" ? existing : { ...defaultReplies };
-  } catch (err) {
-    return { ...defaultReplies };
-  }
-}
-
-function saveData(data) {
-  try {
-    fs.ensureDirSync(path.dirname(dataPath));
-    fs.writeJsonSync(dataPath, data, { spaces: 2 });
-  } catch (err) {
-    console.error("baby_data.json save error:", err);
-  }
-}
-
-function findAnswer(data, rawText) {
-  const query = rawText.toLowerCase().trim();
-  if (!query) return null;
-
-  if (Array.isArray(data[query]) && data[query].length > 0) {
-    return getRandomReply(data[query]);
-  }
-
-  const matchedKeys = Object.keys(data)
-    .filter((key) => {
-      const cleanKey = key.toLowerCase().trim();
-      if (!cleanKey || cleanKey.length < 2) return false;
-      const escaped = cleanKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const regex = new RegExp(`(^|\\s|[?!.,])${escaped}($|\\s|[?!.,])`, "i");
-      return regex.test(query) || query.includes(cleanKey);
-    })
-    .sort((a, b) => b.length - a.length);
-
-  if (matchedKeys.length > 0) {
-    const bestKey = matchedKeys[0];
-    if (Array.isArray(data[bestKey]) && data[bestKey].length > 0) {
-      return getRandomReply(data[bestKey]);
-    }
-  }
-
-  return null;
-}
-
-function replyWithContext(message, event, commandName, text) {
-  return message.reply(text, (err, info) => {
-    if (!err && info && global.GoatBot && global.GoatBot.onReply) {
-      global.GoatBot.onReply.set(info.messageID, {
-        commandName,
-        messageID: info.messageID,
-        author: event.senderID
-      });
+function sendMessageAsync(api, text, threadID, replyToID) {
+  return new Promise((resolve, reject) => {
+    const cb = (err, info) => (err ? reject(err) : resolve(info));
+    if (replyToID) {
+      api.sendMessage(text, threadID, cb, replyToID);
+    } else {
+      api.sendMessage(text, threadID, cb);
     }
   });
 }
 
-module.exports = {
-  config: {
-    name: "baby",
-    aliases: ["bby", "jan", "janu", "kuchupucu"],
-    version: "2.4",
-    author: "Custom",
-    countDown: 1,
-    role: 0,
-    shortDescription: {
-      en: "Offline Bangla, Banglish & Hindi auto-reply bot (No API)"
-    },
-    longDescription: {
-      en: "Chat with baby bot offline without any external API in Bangla, Banglish, and Hindi/Hinglish with teach/remove/list commands."
-    },
-    category: "fun",
-    guide: {
-      en: "{pn} [message]\n{pn} teach [question] - [answer]\n{pn} remove [question]\n{pn} list"
+async function sendGreeting(api, event) {
+  const reply = greetingReplies[Math.floor(Math.random() * greetingReplies.length)];
+
+  await sendTypingIndicatorV2(api, true, event.threadID);
+  await new Promise(r => setTimeout(r, 2000));
+  await sendTypingIndicatorV2(api, false, event.threadID);
+
+  let info;
+  try {
+    info = await sendMessageAsync(api, reply, event.threadID, event.messageID);
+  } catch (e) {
+    console.log("❌ greeting reply error:", JSON.stringify(e));
+    try {
+      info = await sendMessageAsync(api, reply, event.threadID);
+    } catch (e2) {
+      console.log("❌ greeting failed after retry:", JSON.stringify(e2));
+      return;
     }
-  },
+  }
 
-  onLoad: function () {
-    const current = loadData();
-    for (const [key, val] of Object.entries(defaultReplies)) {
-      if (!current[key]) {
-        current[key] = val;
+  global.GoatBot.onReply.set(info.messageID, {
+    commandName: module.exports.config.name,
+    messageID: info.messageID,
+    author: event.senderID,
+    type: "simsimi"
+  });
+}
+
+function withTimeout(promise, ms, label) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
+    )
+  ]);
+}
+
+async function deliverSimsimiResponse({ api, event, query, senderName }) {
+  await sendTypingIndicatorV2(api, true, event.threadID);
+  let res;
+  try {
+    res = await API.get("/", {
+      params: {
+        text: query,
+        senderName,
+        threadID: event.threadID,
+        senderID: event.senderID
+      }
+    });
+  } finally {
+    await sendTypingIndicatorV2(api, false, event.threadID);
+  }
+
+  const data = res.data || {};
+
+  if (data.rateLimited) return;
+
+  if (data.reaction && event.messageID) {
+    withTimeout(
+      api.setMessageReaction(data.reaction, event.messageID, () => {}, true),
+      3000,
+      "setMessageReaction"
+    ).catch(e => console.log("⚠️ Reaction send error:", e.message));
+  }
+
+  const finalReply = data.response || fallbackReplies[Math.floor(Math.random() * fallbackReplies.length)];
+
+  if (finalReply) {
+    try {
+      const info = await sendMessageAsync(api, finalReply, event.threadID, event.messageID);
+      global.GoatBot.onReply.set(info.messageID, {
+        commandName: module.exports.config.name,
+        messageID: info.messageID,
+        author: event.senderID,
+        type: "simsimi"
+      });
+    } catch (e) {
+      console.log("❌ sendMessage error:", JSON.stringify(e));
+      try {
+        const info2 = await sendMessageAsync(api, finalReply, event.threadID);
+        global.GoatBot.onReply.set(info2.messageID, {
+          commandName: module.exports.config.name,
+          messageID: info2.messageID,
+          author: event.senderID,
+          type: "simsimi"
+        });
+      } catch (e2) {
+        console.log("❌ sendMessage failed after retry:", JSON.stringify(e2));
       }
     }
-    saveData(current);
-  },
+  }
+}
 
-  onStart: async function ({ event, args, message }) {
-    const data = loadData();
-    const input = args.join(" ").trim();
+function isBotMentioned(event, uid) {
+  if (!uid || !event.mentions) return false;
+  return Object.prototype.hasOwnProperty.call(event.mentions, uid);
+}
 
-    if (!input) {
-      return replyWithContext(message, event, this.config.name, getRandomReply(idleReplies));
+module.exports.onChat = async function ({ api, event, usersData }) {
+  const text = event.body?.toLowerCase().trim();
+
+  const senderName = await getUserName(api, event.senderID, usersData);
+  const triggers = ["baby", "bot", "bby", "beby", "bbz", "xan", "jan", "janu", "xanu", "বেবি", "জান", "বট", "জানু"];
+  const uid = getBotUID(api);
+
+  if (isBotMentioned(event, uid)) {
+    if (triggerLocks.has(event.threadID)) return;
+    triggerLocks.add(event.threadID);
+    try {
+      return await sendGreeting(api, event);
+    } finally {
+      triggerLocks.delete(event.threadID);
     }
+  }
 
-    const subCmd = args[0].toLowerCase();
+  if (!text) return;
 
-    if (subCmd === "teach") {
-      const teachText = args.slice(1).join(" ");
-      if (!teachText.includes("-")) {
-        return message.reply(
-          "⚠️ সঠিক নিয়মে লিখুন:\n.baby teach প্রশ্ন - উত্তর\n\nউদাহরণ:\n.baby teach kya hal hai - sab badhiya jaan\n.baby teach তুমি কে - আমি তোমার বেবি"
-        );
-      }
+  if (triggers.includes(text)) {
+    if (triggerLocks.has(event.threadID)) return;
+    triggerLocks.add(event.threadID);
 
-      const dashIndex = teachText.indexOf("-");
-      const question = teachText.slice(0, dashIndex).trim().toLowerCase();
-      const answer = teachText.slice(dashIndex + 1).trim();
-
-      if (!question || !answer) {
-        return message.reply("⚠️ প্রশ্ন এবং উত্তর উভয়ই লিখতে হবে!");
-      }
-
-      if (!Array.isArray(data[question])) {
-        data[question] = [];
-      }
-      data[question].push(answer);
-      saveData(data);
-
-      return message.reply(
-        `✅ নতুন উত্তর যুক্ত হয়েছে!\n\n📌 প্রশ্ন: ${question}\n💬 উত্তর: ${answer}\n📊 মোট উত্তর: ${data[question].length}টি`
-      );
+    try {
+      return await sendGreeting(api, event);
+    } finally {
+      triggerLocks.delete(event.threadID);
     }
+  }
 
-    if (subCmd === "remove") {
-      const question = args.slice(1).join(" ").trim().toLowerCase();
-      if (!question) {
-        return message.reply("⚠️ কোন প্রশ্নটি ডিলিট করতে চান তা লিখুন। যেমন: .baby remove hi");
-      }
+  const matchPrefix = /^(baby|bot|bby|beby|bbz|xan|jan|janu|xanu|বেবি|জান|বট|জানু)\s+/i;
+  if (matchPrefix.test(text)) {
+    const query = text.replace(matchPrefix, "").trim();
+    if (!query) return;
 
-      if (data[question]) {
-        delete data[question];
-        saveData(data);
-        return message.reply(`🗑️ "${question}" এর সব উত্তর মুছে ফেলা হয়েছে।`);
-      }
-      return message.reply("❌ এই প্রশ্নটি ডাটাবেসে পাওয়া যায়নি।");
+    if (triggerLocks.has(event.threadID)) return;
+    triggerLocks.add(event.threadID);
+
+    try {
+      return await deliverSimsimiResponse({ api, event, query, senderName });
+    } catch (e) {
+      console.error("❌ [baby/onChat] error:", e);
+      return api.sendMessage(`❌ Error: ${errMsg(e)}`, event.threadID, event.messageID);
+    } finally {
+      triggerLocks.delete(event.threadID);
     }
+  }
 
-    if (subCmd === "list") {
-      const keys = Object.keys(data);
-      let totalReplies = 0;
-      for (const k of keys) {
-        if (Array.isArray(data[k])) totalReplies += data[k].length;
-      }
-      return message.reply(
-        `📊 বর্তমানে মোট ${keys.length} টি প্রশ্নের বিপরীতে ${totalReplies} টি রিপ্লাই সেভ করা আছে।`
-      );
-    }
+  if (!event.isGroup || !event.senderID || event.senderID === uid) return;
 
+  try {
+    await API.get("/autoteach", {
+      params: { text: event.body, senderName, senderID: event.senderID, threadID: event.threadID },
+      timeout: 10000
+    });
+  } catch (e) {
+    console.error("❌ [baby/autoteach] network error:", e.message);
+  }
+};
